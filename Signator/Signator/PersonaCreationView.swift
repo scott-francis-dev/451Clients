@@ -446,6 +446,8 @@ struct PersonaCreationView: View {
          initialEmail: String? = nil,
          initialPublishingHouse: String? = nil,
          initialRequestedDomain: String? = nil,
+         initialCustomDomain: String? = nil,
+         initialHandle: String? = nil,
          initialPurpose: PersonaPurpose? = nil) {
         self.personaManager = personaManager
         self.onCreate = onCreate
@@ -471,6 +473,18 @@ struct PersonaCreationView: View {
         // propagates. Ownership is proved afterwards in DomainClaimView.
         if let initialRequestedDomain, !initialRequestedDomain.isEmpty {
             self._profileRequestedDomain = State(initialValue: initialRequestedDomain)
+        }
+        // Own-domain prefill: the handle roots at the caller's domain, with no
+        // default-domain suffix — nothing here is Bluesky-style rooting.
+        if let initialCustomDomain, !initialCustomDomain.isEmpty {
+            self._customDomain = State(initialValue: initialCustomDomain)
+            self._useCustomDomain = State(initialValue: true)
+        }
+        // An explicit handle wins over auto-suggestion (org personas pass the
+        // bare domain: the label IS the domain, independent of display name).
+        if let initialHandle, !initialHandle.isEmpty {
+            self._didInput = State(initialValue: initialHandle)
+            self._didManuallyEdited = State(initialValue: true)
         }
         if let initialPurpose, prefilledData == nil {
             self._selectedPurpose = State(initialValue: initialPurpose)

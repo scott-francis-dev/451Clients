@@ -25,7 +25,10 @@ private struct DomainClaimStartRequest: Encodable {
 }
 
 private struct DomainClaimStartResponse: Decodable {
-    let claimId: String
+    /// Self-contained, server-signed claim: base64url(payload).base64url(sig)
+    /// over personaDID, domain, nonce, public key, and expiry. Survives server
+    /// restarts and verifies on any node that holds the server key.
+    let claimToken: String
     let nonce: String
     let recordName: String
     let recordType: String
@@ -34,7 +37,7 @@ private struct DomainClaimStartResponse: Decodable {
 }
 
 private struct DomainClaimVerifyRequest: Encodable {
-    let claimId: String
+    let claimToken: String
 }
 
 private struct DomainClaimVerifyResponse: Decodable {
@@ -328,7 +331,7 @@ struct DomainClaimView: View {
         do {
             let _: DomainClaimVerifyResponse = try await post(
                 path: "/api/persona/domain/verify",
-                body: DomainClaimVerifyRequest(claimId: claim.claimId)
+                body: DomainClaimVerifyRequest(claimToken: claim.claimToken)
             )
             await MainActor.run { phase = .verified }
         } catch {
