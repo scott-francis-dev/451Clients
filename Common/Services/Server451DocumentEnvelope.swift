@@ -174,6 +174,14 @@ public enum Server451DocumentEnvelope {
     /// The unescaping is not cosmetic: `JSONSerialization` writes `\/` for a forward slash and
     /// the server strips those before hashing, so a handle or URL anywhere in the metadata
     /// makes the two digests disagree unless this does the same.
+    ///
+    /// Note for anyone reimplementing this outside Foundation — a web client, a test harness,
+    /// the extractor: `.sortedKeys` sorts **case-insensitively**, not by ASCII code unit. It
+    /// puts `requestedLabel` before `requestType`, where a plain byte sort does the opposite.
+    /// Both ends of this contract go through Foundation so they agree by construction, but a
+    /// reimplementation that sorts by bytes produces a digest the server refuses with "Author
+    /// signature does not verify" — which reads like a key problem and is not one.
+    /// `Scripts/envelope-contract-test.mjs` documents the working ordering.
     private static func canonicalDigest(of object: [String: Any]) throws -> String {
         let bytes: Data
         do {

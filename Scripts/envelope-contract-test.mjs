@@ -29,18 +29,39 @@ const base = arg('base', 'http://127.0.0.1:8883').replace(/\/+$/, '')
 // Foundation escapes "/" as "\/" and the server canonicalises the same way, so a persona
 // profile containing a handle diverges unless this does too.
 const jstr = s => JSON.stringify(s).replace(/\//g, '\\/')
+
+// Foundation's `.sortedKeys` sorts keys CASE-INSENSITIVELY, not by ASCII code unit. So:
+//
+//   ascii       requestType, requestedLabel, requesterDID
+//   Foundation  requestedLabel, requesterDID, requestType
+//
+// Both the Swift envelope and the server's canonicalSubmitterDigest go through Foundation, so
+// they agree with each other. A test that uses JavaScript's default .sort() does not, and
+// produces a digest the server rejects as "Author signature does not verify" — which reads
+// like a key problem and is really a key-ordering problem.
+//
+// It only bites when two keys differ solely by case at the deciding character. The publishing
+// access request is the flow that trips it: requestType / requestedLabel / requesterDID.
+const foundationOrder = keys => [...keys].sort((a, b) => {
+  const la = a.toLowerCase(), lb = b.toLowerCase()
+  return la < lb ? -1 : la > lb ? 1 : (a < b ? -1 : a > b ? 1 : 0)
+})
+
 const canonicalJson = v =>
   Array.isArray(v) ? '[' + v.map(canonicalJson).join(',') + ']'
   : (v && typeof v === 'object')
-    ? '{' + Object.keys(v).filter(k => v[k] !== undefined && v[k] !== null).sort()
+    ? '{' + foundationOrder(Object.keys(v).filter(k => v[k] !== undefined && v[k] !== null))
         .map(k => jstr(k) + ':' + canonicalJson(v[k])).join(',') + '}'
   : typeof v === 'string' ? jstr(v) : JSON.stringify(v)
 
-const sortDeep = v =>
-  Array.isArray(v) ? v.map(sortDeep)
+// The submitter digest's preimage. JSON.stringify does not escape slashes, which matches the
+// server's unescaping step in canonicalSubmitterDigest.
+const foundationJson = v =>
+  Array.isArray(v) ? '[' + v.map(foundationJson).join(',') + ']'
   : (v && typeof v === 'object')
-    ? Object.fromEntries(Object.keys(v).sort().map(k => [k, sortDeep(v[k])]))
-    : v
+    ? '{' + foundationOrder(Object.keys(v))
+        .map(k => JSON.stringify(k) + ':' + foundationJson(v[k])).join(',') + '}'
+  : JSON.stringify(v)
 
 let fails = 0
 const check = (label, ok, detail) => {
@@ -108,9 +129,8 @@ function envelope(author, access, extraMeta, content) {
     },
   }
   // Exactly how the server recomputes it in DocumentController.canonicalSubmitterDigest:
-  // blank the signature, sort keys over the whole envelope, hash. JSON.stringify does not
-  // escape slashes, which matches the server's unescaping step.
-  const digest = createHash('sha256').update(Buffer.from(JSON.stringify(sortDeep(doc)), 'utf8')).digest('hex')
+  // blank the signature, sort keys over the whole envelope in Foundation's order, hash.
+  const digest = createHash('sha256').update(Buffer.from(foundationJson(doc), 'utf8')).digest('hex')
   doc.metadata.submitterSignature =
     signB64(author, Buffer.from(`451-SUBMIT:${author.did}:${access}:${digest}`, 'utf8'))
   return doc
@@ -142,6 +162,9 @@ const coach = await createPersona(newIdentity('coach'))
 const parent = await createPersona(newIdentity('parent'))
 const partyB = await createPersona(newIdentity('partyb'))
 const verifier = await createPersona(newIdentity('verifier'))
+const appearedA = await createPersona(newIdentity('appeareda'))
+const appearedB = await createPersona(newIdentity('appearedb'))
+const owner = await createPersona(newIdentity('owner'))
 
 console.log('1. consent form — private, open signing')
 const consent = envelope(coach, 'private', {
@@ -196,8 +219,94 @@ if (mr.json?.documentId) {
   check('the named party and the verifier are both pending signers',
     (s?.signatures || []).some(x => x.signer === partyB.did) &&
     (s?.signatures || []).some(x => x.signer === verifier.did), rows.join(' | '))
-  check('the contract is not complete on publish', s?.isComplete !== true, `isComplete=${s?.isComplete}`)
+  // The response reports completeness as `status` ("pending" | "signing" | "complete"),
+  // not a boolean. Asserting on a field that does not exist passes for the wrong reason.
+  check('the contract is not complete on publish', s?.status !== 'complete', `status=${s?.status}`)
 }
+
+// --- the remaining four converted flows -----------------------------------------------
+//
+// Consent and milestone above cover the two mechanisms — open signing, and party lists that
+// raise requiredSignatures. These four reuse them, but each passes a different party shape,
+// and one of them (credentials) passes none at all. A self-attested package that publishes
+// but never completes would look exactly like success from the client.
+
+console.log('\n3. the other four converted flows')
+
+async function publishFlow({ label, author, extraMeta, content, filename, expectRequired, expectPending }) {
+  const doc = envelope(author, 'private', extraMeta, content)
+  const r = await publish(author, doc, filename)
+  if (!check(`${label} publishes`, r.status === 200, `HTTP ${r.status} ${r.text.slice(0, 200)}`)) return null
+
+  const sg = await fetch(`${base}/api/documents/${r.json.documentId}/signatures`)
+  const s = sg.ok ? await sg.json() : null
+  const rows = (s?.signatures || []).map(x => x.signer.slice(0, 18) + ':' + x.role + ':' + x.status)
+
+  check(`${label} requires ${expectRequired} signature${expectRequired === 1 ? '' : 's'}`,
+    s?.requiredSignatures === expectRequired,
+    `requiredSignatures=${s?.requiredSignatures} rows=${rows.join(' | ')}`)
+
+  for (const p of expectPending ?? []) {
+    check(`${label} lists ${p.label} as a signer`,
+      (s?.signatures || []).some(x => x.signer === p.did), rows.join(' | '))
+  }
+  check(`${label} records its author verified`,
+    (s?.signatures || []).some(x => x.signer === author.did && x.status === 'verified'),
+    rows.join(' | '))
+  return s
+}
+
+await publishFlow({
+  label: 'notarial certificate', author: coach, filename: 'notarial-certificate.json',
+  content: 'NOTARIAL CERTIFICATE',
+  extraMeta: {
+    requestType: 'notarial-certificate', type: 'notarial-certificate',
+    title: 'Notarial certificate', actType: 'Signature witnessed',
+    notaryDID: coach.did, notaryName: 'Coach',
+    participants: [appearedA.did, appearedB.did],
+  },
+  expectRequired: 3,
+  expectPending: [{ label: 'the first appearer', did: appearedA.did },
+                  { label: 'the second appearer', did: appearedB.did }],
+})
+
+// The one with no party list at all. Self-attested and self-addressed, so it should be
+// complete the moment it is published rather than waiting on a signature nobody owes.
+const sealed = await publishFlow({
+  label: 'credential package', author: coach, filename: 'credential-package.json',
+  content: 'CREDENTIAL PACKAGE MANIFEST',
+  extraMeta: {
+    requestType: 'credential-package', type: 'credential-package',
+    title: 'Sealed credentials', sealedBy: coach.did, packageHash: 'deadbeef',
+  },
+  expectRequired: 1,
+})
+check('credential package is complete on publish, not left hanging',
+  sealed?.status === 'complete', `status=${sealed?.status}`)
+
+await publishFlow({
+  label: 'milestone verdict', author: verifier, filename: 'milestone-verdict.json',
+  content: 'MILESTONE VERDICT',
+  extraMeta: {
+    requestType: 'milestone-verdict', type: 'milestone-verdict', title: 'Verdict',
+    verdict: 'complete', milestoneId: 'm1', verifierDID: verifier.did,
+    participants: [coach.did, partyB.did],
+  },
+  expectRequired: 3,
+  expectPending: [{ label: 'party A', did: coach.did }, { label: 'party B', did: partyB.did }],
+})
+
+await publishFlow({
+  label: 'publishing access request', author: parent, filename: 'publishing-access-request.json',
+  content: '{"type":"publishing-access-request"}',
+  extraMeta: {
+    requestType: 'publishing-access', type: 'publishing-access-request',
+    title: 'Publishing access request', requesterDID: parent.did, requestedLabel: 'chem',
+    participants: [owner.did],
+  },
+  expectRequired: 2,
+  expectPending: [{ label: 'the domain owner', did: owner.did }],
+})
 
 console.log(fails === 0 ? '\nall checks passed' : `\n${fails} FAILED`)
 process.exit(fails === 0 ? 0 : 1)
