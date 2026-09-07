@@ -40,6 +40,30 @@ dead weight in the model.
 > overrides these on write, a client that offers "mark yourself verified" is wrong on its face.
 > **Worth confirming what the server does with `verified` / `backgroundValidated` on create.**
 
+**DONE 2026-09-07.** All eight removed from the UI, and the payload now sends `nil` for each.
+Two things the audit did not know when it was written:
+
+1. **The server does not override them.** `PersonaController.finalizePersonaCreation` passes
+   `verified: input.verified` and `backgroundValidated: input.backgroundValidated` straight into
+   the profile, and `verificationStatus` is rendered from it. So the toggle was not cosmetic — it
+   set the value of record. Removing it from the client is necessary and **not sufficient**: the
+   endpoint still accepts both from anything that calls it, and should ignore them on create.
+   That is a server change, not made here.
+2. **There was a second door.** `CreateProposalForClientView.swift` had the same
+   `Toggle("Verified")`, plus `Toggle("Background Validated")` and a free-text
+   `Validated Domains` field — asserting verification about **somebody else's** persona. Removed
+   too, along with `requestedDnsChallenge`. Only `Requested Domain` survives there, because
+   *asking* for a domain is a claim you then have to prove; declaring the proof already happened
+   is not.
+
+`validatedDomains` is recomputed server-side on finalize regardless, so nothing was lost by
+dropping the field. `parseCommaSeparated` and `parseMetadataJSON` in `PersonaCreationView` had no
+remaining callers and were removed with it.
+
+`didInput` is left alone. It is listed above as Bucket A, but Bucket B needs **handle
+confirmation** at creation, and that field is the UI for it. Deriving-and-ratifying is a design
+change, not a deletion.
+
 ### Bucket B — genuinely needed at creation. (4)
 
 | Field | Why it survives |
@@ -126,8 +150,12 @@ The audit does most of the work before any model is involved:
 
 ## 4. Suggested order
 
-1. **Delete Bucket A from the UI** (~8 fields). No design work, no AI, and it closes the
-   self-asserted-verification hole. Confirm server behavior on `verified` first.
+1. ~~**Delete Bucket A from the UI**~~ **Done 2026-09-07** — see §1. Eight fields from
+   `PersonaCreationView` and four more from `CreateProposalForClientView`, which had the same
+   hole pointed at other people's personas. Both targets build.
+
+   > The client no longer *offers* self-asserted verification. The hole is not closed until the
+   > server stops accepting `verified` / `backgroundValidated` from the caller on create.
 2. **Land the `Common/` consolidation** (per `COMMON_MIGRATION_PLAN.md`) so this is done once rather
    than three times.
 3. **Move Bucket C behind gates** — private data keyed off template placeholders, credentials behind

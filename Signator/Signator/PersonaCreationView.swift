@@ -373,14 +373,22 @@ struct PersonaCreationView: View {
     // PersonaProfile fields (optional overrides)
     @State private var profileDisplayName = ""
     @State private var profileDisplayPublisher = ""
-    @State private var profileVerified = false
     @State private var profileRequestedDomain = ""
-    @State private var profileRequestedDnsChallenge = ""
-    @State private var profileBackgroundValidated = false
-    @State private var profileValidatedDomains = ""
-    @State private var profileType = ""
-    @State private var profileHash = ""
-    @State private var profileMetadataJSON = ""
+    // Removed: profileVerified, profileBackgroundValidated, profileValidatedDomains,
+    // profileRequestedDnsChallenge, profileType, profileHash, profileMetadataJSON.
+    //
+    // None of these could be authored by the person filling in the form. `verified` and
+    // `backgroundValidated` were self-asserted trust — a toggle that let you mark yourself
+    // verified, which the server then wrote into the profile verbatim
+    // (PersonaController.finalizePersonaCreation passes `verified: input.verified` through).
+    // `validatedDomains` is a server assertion about proven domains and is recomputed on
+    // finalize anyway; `requestedDnsChallenge` is a server-issued nonce; `hash` is computed
+    // by definition; `type` had no consumer and no documented vocabulary; and
+    // `metadataJSON` was a raw-JSON escape hatch merged straight into publicMetadata.
+    //
+    // See PERSONA_INTAKE_AUDIT.md §1, Bucket A. The client no longer offers to assert any of
+    // them. Note this does not by itself close the hole — the server still accepts `verified`
+    // from whatever calls it, and should ignore it on create.
     @State private var profileStreet = ""
     @State private var profileCity = ""
     @State private var profileStateRegion = ""
@@ -592,33 +600,6 @@ struct PersonaCreationView: View {
     private func nilIfEmpty(_ value: String) -> String? {
         let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? nil : trimmed
-    }
-
-    private func parseCommaSeparated(_ input: String) -> [String]? {
-        let values = input
-            .split(separator: ",")
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
-        return values.isEmpty ? nil : values
-    }
-
-    private func parseMetadataJSON(_ input: String) throws -> [String: String]? {
-        let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return nil }
-        let data = Data(trimmed.utf8)
-        let object = try JSONSerialization.jsonObject(with: data)
-        guard let dict = object as? [String: Any] else {
-            throw NSError(domain: "PersonaMetadata", code: 0, userInfo: [NSLocalizedDescriptionKey: "Metadata must be a JSON object."])
-        }
-        var output: [String: String] = [:]
-        for (key, value) in dict {
-            if let stringValue = value as? String {
-                output[key] = stringValue
-            } else {
-                output[key] = String(describing: value)
-            }
-        }
-        return output.isEmpty ? nil : output
     }
 
     private func buildPostalAddress(
@@ -988,7 +969,6 @@ struct PersonaCreationView: View {
             return filled(publicEmail) || filled(publicAffiliations) || filled(socialMediaLinks)
         case .profileDetails:
             return [profileDisplayName, profileDisplayPublisher, profileRequestedDomain,
-                    profileValidatedDomains, profileType, profileHash, profileMetadataJSON,
                     profileStreet, profileCity, profileStateRegion, profilePostalCode,
                     profileCountry].contains(where: filled)
         case .privateIdentity:
@@ -1560,15 +1540,7 @@ struct PersonaCreationView: View {
         Section {
             TextField("Display Name (optional override)", text: $profileDisplayName)
             TextField("Display Publisher (optional override)", text: $profileDisplayPublisher)
-            Toggle("Verified", isOn: $profileVerified)
             TextField("Requested Domain", text: $profileRequestedDomain)
-            TextField("Requested DNS Challenge", text: $profileRequestedDnsChallenge)
-            Toggle("Background Validated", isOn: $profileBackgroundValidated)
-            TextField("Validated Domains (comma-separated)", text: $profileValidatedDomains)
-            TextField("Type", text: $profileType)
-            TextField("Hash", text: $profileHash)
-            TextField("Metadata (JSON)", text: $profileMetadataJSON, axis: .vertical)
-                .lineLimit(2...6)
 
             Divider()
 
@@ -1843,9 +1815,6 @@ struct PersonaCreationView: View {
         if publicMetadata["publicEmail"] != nil && publicMetadata["emailVerified"] == nil {
             publicMetadata["emailVerified"] = "false"
         }
-        if let metadataOverrides = try? parseMetadataJSON(profileMetadataJSON) {
-            publicMetadata.merge(metadataOverrides) { _, new in new }
-        }
         // -----------------------------------------------
         
         let verificationMethod = PersonaProfileModel.VerificationMethod(
@@ -1862,8 +1831,6 @@ struct PersonaCreationView: View {
             postalCode: profilePostalCode,
             country: profileCountry
         )
-        let validatedDomains = parseCommaSeparated(profileValidatedDomains)
-
         let persona = PersonaProfileModel(
             dID: didToUse,  // Permanent DID: did:451:a8k7m4p9n2q1x5z3
             controller: uuid,
@@ -1879,13 +1846,15 @@ struct PersonaCreationView: View {
             address: publicAddress,
             affiliations: publicAffiliations.isEmpty ? nil : publicAffiliations,
             socialLinks: socialMediaLinks.isEmpty ? nil : socialMediaLinks,
-            verified: profileVerified ? true : nil,
+            // Nil, not false: these are the server's to assert, never the client's. A persona
+            // is verified because something was proved, not because a form said so.
+            verified: nil,
             requestedDomain: nilIfEmpty(profileRequestedDomain),
-            requestedDnsChallenge: nilIfEmpty(profileRequestedDnsChallenge),
-            backgroundValidated: profileBackgroundValidated ? true : nil,
-            validatedDomains: validatedDomains,
-            type: nilIfEmpty(profileType),
-            hash: nilIfEmpty(profileHash),
+            requestedDnsChallenge: nil,
+            backgroundValidated: nil,
+            validatedDomains: nil,
+            type: nil,
+            hash: nil,
             storageEndpoints: nil,
             resourceFolders: nil,
             metadata: publicMetadata,

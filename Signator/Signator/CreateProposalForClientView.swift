@@ -16,12 +16,8 @@ struct CreateProposalForClientView: View {
     @State private var clientEmail       = ""
     @State private var clientHandle      = ""
     @State private var clientIsPublic    = true
-    @State private var clientVerified    = false
     @State private var clientBackgroundCheckRequired = false
-    @State private var clientBackgroundValidated = false
     @State private var clientRequestedDomain = ""
-    @State private var clientRequestedDnsChallenge = ""
-    @State private var clientValidatedDomains = ""
     @State private var clientAffiliations = ""
     @State private var clientSocialLinks = ""
     @State private var clientType = ""
@@ -96,7 +92,9 @@ struct CreateProposalForClientView: View {
                     field(title: "Email", placeholder: "jane@example.com", binding: $clientEmail)
                     field(title: "Handle", placeholder: "jane.smith", binding: $clientHandle)
                     Toggle("Public Persona", isOn: $clientIsPublic)
-                    Toggle("Verified", isOn: $clientVerified)
+                    // "Verified" was a toggle here too, and worse than on your own persona:
+                    // it asserted verification about somebody else. Both are the server's to
+                    // say. See PERSONA_INTAKE_AUDIT.md §1, Bucket A.
                     Toggle("Background Check Required", isOn: $clientBackgroundCheckRequired)
                 }
                 .padding()
@@ -126,10 +124,11 @@ struct CreateProposalForClientView: View {
 
                 // ── Verification & Domains ─────────────────────
                 VStack(alignment: .leading, spacing: 16) {
+                    // Requesting a domain is a claim you then have to prove. Asserting that
+                    // the proof already happened is not, so "Background Validated" and
+                    // "Validated Domains" are gone — the server recomputes validated domains
+                    // on finalize regardless.
                     field(title: "Requested Domain", placeholder: "e.g. example.com", binding: $clientRequestedDomain)
-                    field(title: "Requested DNS Challenge", placeholder: "dns-challenge", binding: $clientRequestedDnsChallenge)
-                    Toggle("Background Validated", isOn: $clientBackgroundValidated)
-                    field(title: "Validated Domains", placeholder: "comma,separated,domains", binding: $clientValidatedDomains)
                 }
                 .padding()
                 .background(Color.platformGroupedBackground)
@@ -413,12 +412,8 @@ struct CreateProposalForClientView: View {
         clientEmail       = ""
         clientHandle      = ""
         clientIsPublic    = true
-        clientVerified    = false
         clientBackgroundCheckRequired = false
-        clientBackgroundValidated = false
         clientRequestedDomain = ""
-        clientRequestedDnsChallenge = ""
-        clientValidatedDomains = ""
         clientAffiliations = ""
         clientSocialLinks = ""
         clientType = ""
@@ -480,12 +475,15 @@ struct CreateProposalForClientView: View {
                 email: nilIfEmpty(clientEmail),
                 handle: nilIfEmpty(clientHandle),
                 isPublic: clientIsPublic,
-                verified: clientVerified,
+                // Never asserted by whoever is filling in this form. A proposal can ask for a
+                // domain; it cannot declare that the domain was proved, that a background
+                // check passed, or that the persona is verified.
+                verified: false,
                 backgroundCheckRequired: clientBackgroundCheckRequired,
-                backgroundValidated: clientBackgroundValidated,
+                backgroundValidated: false,
                 requestedDomain: nilIfEmpty(clientRequestedDomain),
-                requestedDnsChallenge: nilIfEmpty(clientRequestedDnsChallenge),
-                validatedDomains: parseCommaSeparated(clientValidatedDomains),
+                requestedDnsChallenge: nil,
+                validatedDomains: nil,
                 affiliations: nilIfEmpty(clientAffiliations),
                 socialLinks: nilIfEmpty(clientSocialLinks),
                 address: address,
