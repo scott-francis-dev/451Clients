@@ -292,7 +292,7 @@ does not depend on who is asking and the parameter implies it does.
    > the digest exactly as `canonicalSubmitterDigest` recomputes it: blank the field, sort keys
    > over the whole envelope, unescape `\/`, SHA-256, then sign
    > `451-SUBMIT:<did>:<accessrights>:<digest>`. This is also what makes the author's own row
-   > verified. Corrected in `4d1e4a2`.
+   > verified. Corrected in `4e15a9b`.
    >
    > Also settled: `accessrights: "private"` publishes fine from a persona with no verified
    > domain. The comment in S451's `consent-flow-test.mjs` saying private needs a domain- or
