@@ -273,12 +273,22 @@ does not depend on who is asking and the parameter implies it does.
 1. ~~**Answer §5.**~~ **Done 2026-09-04** — see §5. There is no text branch; these flows must
    publish JSON, and the client's `@metadata` key and dict-valued `personaPublicKeys` are both
    wrong for it.
-2. **Fix the transport** at the six callsites in §3 — now a *format* change, not a flag flip:
-   emit `.json` with a top-level `metadata` block in the §5 verified shape. This is what unblocks
-   consent, notarize, credentials, milestone and verdicts in one move. Fix `embedIntoJSON`'s
-   `@metadata` → `metadata` once, centrally, rather than at each callsite.
-3. **Rename the keys** in §4 — `openSigning` → `signingPolicy: "open"`, add `accessrights`, and
-   send party lists as `verifiers` / `participants` arrays. Folds into step 2; not a separate pass.
+2. ~~**Fix the transport**~~ **Done 2026-09-07** (`3c628f2`). All six callsites publish JSON
+   through `Common/Services/Server451DocumentEnvelope.swift`, which builds the §5 shape.
+   `embedIntoJSON`'s `@metadata` → `metadata` fixed centrally.
+3. ~~**Rename the keys**~~ **Done 2026-09-07**, folded into step 2 as predicted — `signingPolicy:
+   "open"`, explicit `accessrights`, `participants` / `verifiers` as real arrays.
+
+   > Still **unverified end-to-end**: that an access code is actually minted, and that
+   > `requiredSignatures` counts the named parties. Both envelope shapes clear every metadata
+   > gate against explore `:8883` and fail only on the test DID not being registered on-chain.
+   > Finishing the proof needs a persona registered on that instance.
+   >
+   > One product question was decided by default and is worth revisiting: notarial certificates
+   > and milestone verdicts list their recipients as `participants`, so they reach the To Sign
+   > feed the existing UI is built around — which also means both read as incomplete until
+   > acknowledged. The `witnesses` list delivers without requiring a signature, but never
+   > surfaces the document as signable.
 4. **Decide §6** — publish attestations or stop claiming them.
 5. Delete the dead services (§7) so the next person doesn't rediscover them as server asks.
 6. Classify `/api/document/draft`.
