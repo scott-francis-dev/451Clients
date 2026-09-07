@@ -346,10 +346,15 @@ struct EditPersonaView: View {
                     } label: {
                         Label("Delegate a Domain", systemImage: "person.badge.key")
                     }
+                    NavigationLink {
+                        PublishingAccessRequestView(personaManager: personaManager, requester: originalPersona)
+                    } label: {
+                        Label("Request Publishing Access", systemImage: "envelope.arrow.triangle.branch")
+                    }
                 } header: {
                     Text("Domain Ownership")
                 } footer: {
-                    Text("Prove this persona controls a domain with a signed DNS record, then grant others the right to publish under it. Subdomains count — a department proves chem.example.edu and delegates to its own members.")
+                    Text("Prove this persona controls a domain with a signed DNS record, then grant others the right to publish under it. Subdomains count — a department proves chem.example.edu and delegates to its own members. Or go the other way: ask a domain's owner for publishing access, and your request lands in their To Sign feed.")
                         .font(.footnote)
                 }
 

@@ -18,6 +18,7 @@ enum DocumentSignatureService {
         signatureType: String = "P256-ES256",
         timestamp: String,
         documentHash: String?,
+        signerAnswers: String? = nil,
         baseURLString: String
     ) async throws -> SubmitResponse {
         guard let baseURL = URL(string: baseURLString) else { throw URLError(.badURL) }
@@ -31,6 +32,9 @@ enum DocumentSignatureService {
             "timestamp": timestamp
         ]
         if let documentHash = documentHash { body["documentHash"] = documentHash }
+        // Consent forms: the signer's answers ride with the signature.
+        // ⚠️ Server must store this field for the issuer's roster to show it.
+        if let signerAnswers { body["signerAnswers"] = signerAnswers }
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
         let (data, response) = try await URLSession.shared.data(for: request)
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
@@ -42,12 +46,29 @@ enum DocumentSignatureService {
 }
 
 struct MainTabView: View {
+    /// Stage 2 of the agent-home experiment: the tab bar is hidden and the 451
+    /// agent is the only navigation — destinations are reached from the home
+    /// header, chips, typed intents, or Siri, and the floating 451 badge leads
+    /// back. Set to false to restore the tab bar; nothing else changes.
+    private static let tabsAreFadedAway = true
+
     @EnvironmentObject private var personaManager: PersonaManager
     @State private var showPersonaSheet = false
     // Open on Create by default — the "To Sign" feed is often empty.
     @State private var selectedTab: Int = 1
     @State private var incomingProposedPersonaToken: String? = nil
-    
+
+    /// The menu bar's surface switch, shared by all three tabs.
+    private func navigate(to surface: AgentSurface) {
+        withAnimation(.easeInOut(duration: 0.2)) {
+            switch surface {
+            case .actions: selectedTab = 1
+            case .forYou:  selectedTab = 0
+            case .people:  selectedTab = 2
+            }
+        }
+    }
+
     var body: some View {
         let documentData = Data() // TODO: Replace with real document data
         let persona = personaManager.activePersona()
@@ -55,25 +76,34 @@ struct MainTabView: View {
         let personaPublicKey = persona?.publicKeyBase64 ?? ""
         
         TabView(selection: $selectedTab) {
-            // To Sign — the sign feed (things addressed to you). App opens here
-            // when it has items; otherwise it opens on Create.
+            // To Sign — the sign feed (things addressed to you).
             NavigationStack {
-                SignRequestsView(personaManager: personaManager, showPersonaSheet: $showPersonaSheet)
+                SignRequestsView(personaManager: personaManager,
+                                 showPersonaSheet: $showPersonaSheet,
+                                 onNavigate: navigate)
             }
+            .toolbar(Self.tabsAreFadedAway ? .hidden : .automatic, for: .tabBar)
             .tabItem {
                 Label("To Sign", systemImage: "tray.and.arrow.down.fill")
             }
             .tag(0)
 
-            // Create — swipeable action-card deck (shared Common component)
-            SignatorCreateDeckView(personaManager: personaManager)
+            // 451 — the agent home: status briefing, message field, and the
+            // action deck embedded as a swipeable band.
+            Agent451HomeView(personaManager: personaManager,
+                             onOpenSignFeed: { selectedTab = 0 },
+                             onOpenPeople: { selectedTab = 2 })
+            .toolbar(Self.tabsAreFadedAway ? .hidden : .automatic, for: .tabBar)
             .tabItem {
-                Label("Create", systemImage: "plus.rectangle.on.rectangle")
+                Label("451", systemImage: "sparkles")
             }
             .tag(1)
 
-            // People — Friends/Colleagues and Personas combined into one tab
-            PeopleTabView(personaManager: personaManager, showPersonaSheet: $showPersonaSheet)
+            // People — Friends/Colleagues and Personas combined.
+            PeopleTabView(personaManager: personaManager,
+                          showPersonaSheet: $showPersonaSheet,
+                          onNavigate: navigate)
+            .toolbar(Self.tabsAreFadedAway ? .hidden : .automatic, for: .tabBar)
             .tabItem {
                 Label("People", systemImage: "person.2.fill")
             }
@@ -102,11 +132,24 @@ struct MainTabView: View {
         }
         .onOpenURL { url in
             guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
-                  components.scheme == "signator",
-                  components.host == "proposed-persona",
+                  components.scheme == "signator" else { return }
+            // Consent QR: the coach's code, scanned with the camera.
+            if components.host == "consent",
+               let codeValue = components.queryItems?.first(where: { $0.name == "code" })?.value,
+               !codeValue.isEmpty {
+                Agent451IntentRouter.shared.pending = .signConsent(code: codeValue)
+                return
+            }
+            guard components.host == "proposed-persona",
                   let tokenValue = components.queryItems?.first(where: { (item: URLQueryItem) in item.name == "token" })?.value,
                   !tokenValue.isEmpty else { return }
             incomingProposedPersonaToken = tokenValue
+        }
+        // System intents (Siri, QR deep links): switch to the agent home; the
+        // home consumes the directive and acts in place.
+        .onReceive(Agent451IntentRouter.shared.$pending) { directive in
+            guard directive != nil else { return }
+            selectedTab = 1
         }
     }
 }
@@ -118,6 +161,8 @@ struct MainTabView: View {
 struct PeopleTabView: View {
     @ObservedObject var personaManager: PersonaManager
     @Binding var showPersonaSheet: Bool
+    /// The menu bar's navigation between surfaces.
+    var onNavigate: (AgentSurface) -> Void = { _ in }
 
     enum Segment: String, CaseIterable, Identifiable {
         case contacts = "Friends"
@@ -129,12 +174,23 @@ struct PeopleTabView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
+                // Same top treatment as every surface, same menu bar.
+                Agent451SurfaceHeader(title: "People",
+                                      subtitle: "Friends, colleagues, and your personas") {
+                    AgentMenuBar(current: .people,
+                                 pendingToSign: Agent451Session.lastPendingCount,
+                                 needsPersona: personaManager.personas.isEmpty,
+                                 onNavigate: onNavigate)
+                }
+                .padding(.horizontal, 20)
+                .padding(.top, 12)
+                .padding(.bottom, 8)
+
                 Picker("People", selection: $segment) {
                     ForEach(Segment.allCases) { Text($0.rawValue).tag($0) }
                 }
                 .pickerStyle(.segmented)
                 .padding(.horizontal)
-                .padding(.top, 8)
                 .padding(.bottom, 4)
 
                 switch segment {
@@ -144,6 +200,9 @@ struct PeopleTabView: View {
                     PersonasTabView(personaManager: personaManager, showPersonaSheet: $showPersonaSheet)
                 }
             }
+            .background { AgentSurfaceBackdrop() }
+            // Match the home: the shared header IS the top; no system bar.
+            .toolbar(.hidden, for: .navigationBar)
         }
     }
 }
@@ -348,6 +407,8 @@ struct SignRequest: Identifiable, Hashable {
 struct SignRequestsView: View {
     @ObservedObject var personaManager: PersonaManager
     @Binding var showPersonaSheet: Bool
+    /// The menu bar's navigation between surfaces.
+    var onNavigate: (AgentSurface) -> Void = { _ in }
     @State private var requests: [SignRequest] = []
     @State private var showingHelp = false
     @State private var showingInstructions = false // Show onboarding instructions
@@ -359,6 +420,10 @@ struct SignRequestsView: View {
     @State private var accessCode: String = ""
     @State private var accessCodeError: String? = nil
     @State private var isResolvingAccessCode: Bool = false
+    /// A validated code, ready to open — pushes the consent/open-signing flow.
+    @State private var signingCode: String? = nil
+    /// A request the feed agent was asked to open ("sign the first one").
+    @State private var agentSelectedRequest: SignRequest? = nil
     
     // Check if user has no persona
     private var hasNoPersona: Bool {
@@ -369,60 +434,18 @@ struct SignRequestsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            HStack(alignment: .center) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("For You")
-                        .font(.title3).bold()
-                    Text("Things addressed to you, ready to sign")
-                        .font(.footnote)
-                        .foregroundColor(.secondary)
-                }
-                Spacer()
-                HStack(spacing: 12) {
-                    // Refresh button
-                    Button(action: { 
-                        Task { await loadPendingDocuments() }
-                    }) {
-                        Image(systemName: isLoading ? "arrow.clockwise.circle.fill" : "arrow.clockwise")
-                            .font(.title3)
-                            .foregroundColor(isLoading ? .blue : .primary)
-                            .rotationEffect(.degrees(isLoading ? 360 : 0))
-                            .animation(isLoading ? .linear(duration: 1).repeatForever(autoreverses: false) : .default, value: isLoading)
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(isLoading)
-                    
-                    Button(action: { showingInstructions = true }) {
-                        Image(systemName: "info.circle")
-                            .font(.title3)
-                    }
-                    .buttonStyle(.plain)
-                    Button(action: { showPersonaSheet = true }) {
-                        Image(systemName: "person.crop.circle")
-                            .font(.title3)
-                    }
-                    .buttonStyle(.plain)
-                }
+            // Same top treatment as every surface: badge, title pair, and THE
+            // menu bar with this surface lit. Refresh is pull-to-refresh.
+            Agent451SurfaceHeader(title: "For You",
+                                  subtitle: "Things addressed to you, ready to sign") {
+                AgentMenuBar(current: .forYou,
+                             pendingToSign: requests.count,
+                             needsPersona: personaManager.personas.isEmpty,
+                             onNavigate: onNavigate)
             }
-            .padding(16)
-            .background(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(Color.gray.opacity(0.08))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .stroke(Color.gray.opacity(0.2), lineWidth: 1)
-            )
             .padding(.horizontal, 20)
-            
-            Divider()
-                .padding(.horizontal, 20)
-                .padding(.top, 4)
-                .padding(.bottom, 8)
-                .opacity(0.4)
-            
-    
-            
+            .padding(.top, 12)
+
             if hasNoPersona {
                 // Show "no persona" state with server settings access
                 NoPersonaView(
@@ -446,7 +469,20 @@ struct SignRequestsView: View {
             Spacer()
         }
         .padding(.horizontal)
-        .background(Color.white.ignoresSafeArea())
+        .background { AgentSurfaceBackdrop() }
+        // Match the home: no system nav bar on the surface itself — the
+        // shared header IS the top. Pushed screens keep their bars.
+        .toolbar(.hidden, for: .navigationBar)
+        // A code someone handed you (consent form, open-signing document)
+        // opens the same flow as typing it to the agent or scanning the QR.
+        .navigationDestination(isPresented: Binding(
+            get: { signingCode != nil },
+            set: { if !$0 { signingCode = nil } }
+        )) {
+            if let signingCode {
+                ConsentSignFlowView(code: signingCode, personaManager: personaManager)
+            }
+        }
         .onReceive(NotificationCenter.default.publisher(for: InitiatedSigningStore.didUpdateNotification)) { _ in
             requestsSentCount = InitiatedSigningStore.shared.load().count
         }
@@ -483,8 +519,14 @@ struct SignRequestsView: View {
     private var dashboardAndListView: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                // Quick actions now live in the Create tab; this tab is just
-                // the "Ready for you to sign" container and its list.
+                // The same conversational layer as the actions surface, aware
+                // of the concrete list below: ask what signing does, ask about
+                // an item, or say "sign the first one" and it opens.
+                SignFeedAgentView(items: requests.map(\.title)) { index in
+                    guard requests.indices.contains(index) else { return }
+                    agentSelectedRequest = requests[index]
+                }
+
                 pendingSummaryCard
 
                 if !requests.isEmpty {
@@ -497,6 +539,14 @@ struct SignRequestsView: View {
                 }
             }
             .padding(.horizontal, 4)
+        }
+        .scrollDismissesKeyboard(.immediately)
+        // The agent's "sign the first one" lands in the same sheet a tap does.
+        .sheet(item: $agentSelectedRequest) { request in
+            SignDocumentView(documentDID: request.documentId,
+                             documentHash: request.pendingDocument?.documentHash,
+                             personaManager: personaManager,
+                             pendingDocument: request.pendingDocument)
         }
     }
 
@@ -526,6 +576,33 @@ struct SignRequestsView: View {
                 .padding(.top, 2)
             }
 
+            // Codes handed out in person (consent forms, open documents).
+            HStack(spacing: 8) {
+                Image(systemName: "number")
+                    .foregroundColor(.secondary)
+                TextField("Have a code? e.g. 451-7892", text: $accessCode)
+                    .textFieldStyle(.plain)
+                    .autocorrectionDisabled(true)
+                    .platformAutocapitalization(.never)
+                    .onSubmit { Task { await resolveAccessCode() } }
+                if isResolvingAccessCode {
+                    ProgressView().scaleEffect(0.8)
+                } else if !accessCode.trimmingCharacters(in: .whitespaces).isEmpty {
+                    Button("Open") { Task { await resolveAccessCode() } }
+                        .font(.caption.weight(.semibold))
+                        .buttonStyle(.bordered)
+                }
+            }
+            .padding(10)
+            .background(Color.gray.opacity(0.08))
+            .cornerRadius(10)
+
+            if let accessCodeError {
+                Text(accessCodeError)
+                    .font(.caption)
+                    .foregroundColor(.red)
+            }
+
             if let error = errorMessage {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
@@ -552,7 +629,7 @@ struct SignRequestsView: View {
         .padding(16)
         .background(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(Color.platformGroupedBackground)
+                .fill(Color.platformBackground)
         )
         .overlay(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
@@ -671,11 +748,8 @@ struct SignRequestsView: View {
         return dashless.unicodeScalars.allSatisfy { allowed.contains($0) }
     }
     
-    private func resolveAccessCodeDestination(code: String) async throws {
-        // TODO: Hook into your existing access code flow. For now, simulate success.
-        try await Task.sleep(nanoseconds: 400_000_000)
-    }
-    
+    /// Opens the document behind an access code — same destination as typing
+    /// the code to the agent or scanning its QR. (Formerly a simulated TODO.)
     private func resolveAccessCode() async {
         await MainActor.run {
             isResolvingAccessCode = true
@@ -687,13 +761,11 @@ struct SignRequestsView: View {
             await MainActor.run { accessCodeError = "Invalid code format. Use ABC-1234." }
             return
         }
-        do {
-            try await resolveAccessCodeDestination(code: code)
-            await MainActor.run {
-                accessCode = ""
-            }
-        } catch {
-            await MainActor.run { accessCodeError = error.localizedDescription }
+        let dashless = code.replacingOccurrences(of: "-", with: "").uppercased()
+        let normalized = "\(dashless.prefix(3))-\(dashless.suffix(4))"
+        await MainActor.run {
+            accessCode = ""
+            signingCode = normalized
         }
     }
     
@@ -737,7 +809,7 @@ struct SignRequestGlassRow: View {
         }
         .buttonStyle(.plain)
         .sheet(isPresented: $showingSigningSheet) {
-            SignDocumentView(documentDID: request.documentId, documentHash: request.pendingDocument?.documentHash, personaManager: personaManager)
+            SignDocumentView(documentDID: request.documentId, documentHash: request.pendingDocument?.documentHash, personaManager: personaManager, pendingDocument: request.pendingDocument)
         }
     }
 }
@@ -821,7 +893,7 @@ struct SignRequestRow: View {
         }
         .buttonStyle(.plain)
         .sheet(isPresented: $showingSigningSheet) {
-            SignDocumentView(documentDID: request.documentId, documentHash: request.pendingDocument?.documentHash, personaManager: personaManager)
+            SignDocumentView(documentDID: request.documentId, documentHash: request.pendingDocument?.documentHash, personaManager: personaManager, pendingDocument: request.pendingDocument)
         }
     }
 }
@@ -830,15 +902,159 @@ struct SignDocumentView: View {
     let documentDID: String
     let documentHash: String?
     @ObservedObject var personaManager: PersonaManager
+    /// When opened from the feed, the pending document's metadata — lets this
+    /// view recognize special request types (e.g. publishing access).
+    var pendingDocument: DocumentSigningService.PendingDocument? = nil
     @Environment(\.dismiss) private var dismiss
     @State private var selectedPersonaDID: String? = nil
     @State private var isSubmitting = false
     @State private var errorMessage: String? = nil
     @State private var successMessage: String? = nil
+    @State private var showGrantForm = false
+
+    /// A grantee-initiated "let me publish under your domain" request,
+    /// recognized by the customFields its sender attached.
+    private var isPublishingAccessRequest: Bool {
+        pendingDocument?.metadata?["requestType"] == "publishing-access"
+            || (pendingDocument?.title?.hasPrefix("Publishing access request") ?? false)
+    }
+
+    /// A milestone contract: two parties plus a mutually appointed verifier.
+    private var isMilestoneContract: Bool {
+        pendingDocument?.metadata?["requestType"] == "milestone-contract"
+    }
+
+    /// Whether the signer being asked is the contract's appointed verifier.
+    private var isAppointedVerifier: Bool {
+        guard let verifierDID = pendingDocument?.metadata?["verifierDID"] else { return false }
+        return personaManager.activePersona()?.id == verifierDID
+    }
+
+    private var contractMilestones: [MilestoneSpec] {
+        guard let json = pendingDocument?.metadata?["milestones"],
+              let data = json.data(using: .utf8) else { return [] }
+        return (try? JSONDecoder().decode([MilestoneSpec].self, from: data)) ?? []
+    }
+
+    /// A verdict arriving from the appointed verifier. Signing it is only an
+    /// acknowledgment of receipt — the verdict stands on the verifier's
+    /// signature alone.
+    private var isMilestoneVerdict: Bool {
+        pendingDocument?.metadata?["requestType"] == "milestone-verdict"
+    }
+
+    /// A notarial certificate arriving from the notary who witnessed the act.
+    private var isNotarialCertificate: Bool {
+        pendingDocument?.metadata?["requestType"] == "notarial-certificate"
+    }
+
+    /// The verifier just accepted an appointment: record it locally so the
+    /// verdict flow knows about this contract. Distributed truth — the
+    /// verifier's own device is the registry of their appointments.
+    private func recordVerifierAppointmentIfNeeded() {
+        guard isMilestoneContract, isAppointedVerifier,
+              let doc = pendingDocument, let meta = doc.metadata else { return }
+        VerifierAppointmentStore.shared.append(VerifierAppointment(
+            id: doc.documentId,
+            title: doc.displayTitle,
+            milestonesJSON: meta["milestones"] ?? "[]",
+            partyADID: meta["partyADID"] ?? "",
+            partyBDID: meta["partyBDID"] ?? "",
+            acceptedAt: ISO8601DateFormatter().string(from: Date())))
+    }
 
     var body: some View {
         NavigationStack {
             Form {
+                if isPublishingAccessRequest {
+                    Section {
+                        Text("This asks you to grant publishing rights under a domain you control. The grant form is prefilled from the request — issuing the grant is the real answer; signing here just acknowledges receipt.")
+                            .font(.footnote)
+                            .foregroundColor(.secondary)
+                        if let label = pendingDocument?.metadata?["requestedLabel"], !label.isEmpty {
+                            LabeledContent("Requested label", value: label)
+                        }
+                        if pendingDocument?.metadata?["requestsStorage"] == "true" {
+                            Label("Also requests datastore access", systemImage: "externaldrive")
+                                .font(.footnote)
+                        }
+                        Button {
+                            showGrantForm = true
+                        } label: {
+                            Label("Open Grant Form", systemImage: "person.badge.key")
+                        }
+                    } header: {
+                        Text("Publishing Access Request")
+                    }
+                }
+
+                if isNotarialCertificate {
+                    Section {
+                        Label(pendingDocument?.metadata?["actType"] ?? "Notarial act",
+                              systemImage: "checkmark.seal.fill")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundColor(.mint)
+                        if let notaryName = pendingDocument?.metadata?["notaryName"] {
+                            LabeledContent("Notary", value: notaryName)
+                        }
+                        if let sealFingerprint = pendingDocument?.metadata?["notarySealFingerprint"],
+                           !sealFingerprint.isEmpty {
+                            LabeledContent("Seal", value: "\(sealFingerprint.prefix(16))…")
+                                .font(.system(.footnote, design: .monospaced))
+                        }
+                        Text("The notary's signed record that they witnessed this act. Your signature below only acknowledges receipt.")
+                            .font(.footnote)
+                            .foregroundColor(.secondary)
+                    } header: {
+                        Text("Notarial Certificate")
+                    }
+                }
+
+                if isMilestoneVerdict {
+                    Section {
+                        let verdict = pendingDocument?.metadata?["verdict"] ?? "—"
+                        Label("\(pendingDocument?.metadata?["milestoneTitle"] ?? "Milestone"): \(verdict)",
+                              systemImage: verdict == "COMPLETE" ? "checkmark.seal.fill" : "xmark.seal.fill")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundColor(verdict == "COMPLETE" ? .green : .red)
+                        if let verifierName = pendingDocument?.metadata?["verifierName"] {
+                            LabeledContent("Verifier", value: verifierName)
+                        }
+                        if let measurement = pendingDocument?.metadata?["measurement"], !measurement.isEmpty {
+                            LabeledContent("Measurement observed", value: measurement)
+                        }
+                        Text("This is the appointed verifier's signed verdict. Your signature below only acknowledges receipt — the verdict stands on the verifier's signature alone.")
+                            .font(.footnote)
+                            .foregroundColor(.secondary)
+                    } header: {
+                        Text("Milestone Verdict")
+                    }
+                }
+
+                if isMilestoneContract {
+                    Section {
+                        Text(isAppointedVerifier
+                             ? "You are being appointed verifier. Your signature accepts sole authority to judge these milestones complete or not; each verdict you later sign attaches to this contract."
+                             : "You are a contracting party. Both parties appoint the named verifier as the judge of milestone completion.")
+                            .font(.footnote)
+                            .foregroundColor(.secondary)
+                        if let verifierName = pendingDocument?.metadata?["verifierName"] {
+                            LabeledContent("Verifier", value: verifierName)
+                        }
+                        ForEach(contractMilestones) { milestone in
+                            HStack {
+                                Text(milestone.title).font(.footnote)
+                                Spacer()
+                                Text(milestone.payout.isEmpty ? "—" : milestone.payout)
+                                    .font(.footnote)
+                                    .foregroundColor(.secondary)
+                            }
+                        }
+                    } header: {
+                        Text(isAppointedVerifier ? "Verifier Appointment" : "Milestone Contract")
+                    }
+                }
+
                 Section("Document") {
                     LabeledContent("Document DID", value: documentDID)
                         .textSelection(.enabled)
@@ -885,6 +1101,19 @@ struct SignDocumentView: View {
             .navigationTitle("Sign Document")
             .inlineNavigationTitle()
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
+            .sheet(isPresented: $showGrantForm) {
+                if let owner = personaManager.activePersona() {
+                    NavigationStack {
+                        DomainDelegationView(
+                            owner: owner,
+                            personaManager: personaManager,
+                            initialGranteeInput: pendingDocument?.metadata?["requesterDID"] ?? "",
+                            initialLabel: pendingDocument?.metadata?["requestedLabel"] ?? "",
+                            initialPersonPart: pendingDocument?.metadata?["personPart"] ?? ""
+                        )
+                    }
+                }
+            }
         }
     }
 
@@ -920,7 +1149,10 @@ struct SignDocumentView: View {
                 baseURLString: ServerConfig.baseURL
             )
 
-            await MainActor.run { successMessage = "Signature submitted." }
+            await MainActor.run {
+                successMessage = "Signature submitted."
+                recordVerifierAppointmentIfNeeded()
+            }
             try? await Task.sleep(nanoseconds: 900_000_000)
             await MainActor.run { dismiss() }
         } catch {
@@ -1166,7 +1398,6 @@ struct ContactsView: View {
             
             Spacer()
         }
-        .background(Color.white.ignoresSafeArea())
         .sheet(isPresented: $showingHelp) {
             NavigationStack {
                 ContactsHelpView()
@@ -1964,38 +2195,40 @@ struct NoPersonaView: View {
     
     var body: some View {
         VStack(spacing: 24) {
-            Spacer()
-            
-            Image(systemName: "person.crop.circle.badge.plus")
-                .font(.system(size: 72))
-                .foregroundColor(.blue)
-            
-            VStack(spacing: 8) {
-                Text("Create Your Persona")
-                    .font(.title2)
-                    .fontWeight(.bold)
-                
-                Text("You'll need a persona to sign documents and receive signature requests.")
-                    .font(.body)
+            // Compact: the message and its action share one row — no
+            // full-width hero button.
+            HStack(spacing: 10) {
+                Image(systemName: "person.crop.circle.badge.plus")
+                    .font(.title3)
+                    .foregroundColor(.blue)
+                Text("You'll need a persona to sign documents and receive requests.")
+                    .font(.footnote)
                     .foregroundColor(.secondary)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 40)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 8)
+                Button {
+                    showPersonaSheet = true
+                } label: {
+                    Text("Create")
+                        .font(.caption.weight(.semibold))
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 5)
+                        .background(Capsule().fill(Color.accentColor))
+                }
+                .buttonStyle(.plain)
             }
-            
-            Button {
-                showPersonaSheet = true
-            } label: {
-                Text("Create Persona")
-                    .font(.headline)
-                    .foregroundColor(.white)
-                    .frame(maxWidth: .infinity)
-                    .padding()
-                    .background(Color.blue)
-                    .cornerRadius(12)
-            }
-            .padding(.horizontal, 40)
-            .padding(.top, 8)
-            
+            .padding(14)
+            .background(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .fill(Color.platformGroupedBackground)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .stroke(Color.gray.opacity(0.15), lineWidth: 1)
+            )
+            .padding(.horizontal, 4)
+
             // Server configuration access (always visible during development)
             VStack(spacing: 12) {
                 Divider()
@@ -2150,42 +2383,39 @@ struct PersonasTabView: View {
             
             // Personas List
             if personaManager.personas.isEmpty {
-                VStack(spacing: 20) {
-                    Spacer()
-                    
+                // Compact: message and action in one row.
+                HStack(spacing: 10) {
                     Image(systemName: "person.crop.circle.badge.plus")
-                        .font(.system(size: 64))
+                        .font(.title3)
                         .foregroundColor(.secondary)
-                    
-                    VStack(spacing: 8) {
-                        Text("No Personas Yet")
-                            .font(.headline)
-                        Text("Create a persona to sign documents and manage your digital identity.")
-                            .font(.footnote)
-                            .foregroundColor(.secondary)
-                            .multilineTextAlignment(.center)
-                            .padding(.horizontal, 40)
-                    }
-                    
+                    Text("No personas yet — create one to sign and manage your identity.")
+                        .font(.footnote)
+                        .foregroundColor(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 8)
                     Button {
                         showingCreate = true
                     } label: {
-                        HStack {
-                            Image(systemName: "plus.circle.fill")
-                            Text("Create Persona")
-                        }
-                        .font(.headline)
-                        .foregroundColor(.white)
-                        .frame(maxWidth: 280)
-                        .padding()
-                        .background(Color.blue)
-                        .cornerRadius(12)
+                        Text("Create")
+                            .font(.caption.weight(.semibold))
+                            .foregroundColor(.white)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 5)
+                            .background(Capsule().fill(Color.accentColor))
                     }
-                    
-                    Spacer()
-                    Spacer()
+                    .buttonStyle(.plain)
                 }
-                .frame(maxWidth: .infinity)
+                .padding(14)
+                .background(
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .fill(Color.platformGroupedBackground)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .stroke(Color.gray.opacity(0.15), lineWidth: 1)
+                )
+                .padding(.horizontal, 20)
+                Spacer()
             } else {
                 ScrollView {
                     VStack(spacing: 12) {
@@ -2283,7 +2513,6 @@ struct PersonasTabView: View {
             
             Spacer()
         }
-        .background(Color.platformGroupedBackground.ignoresSafeArea())
         .sheet(isPresented: $showingHelp) {
             NavigationStack {
                 PersonasHelpView()
@@ -2295,8 +2524,16 @@ struct PersonasTabView: View {
             }
         }
         .sheet(isPresented: $showingCreate) {
-            PersonaHandleWizardView()
-                .environmentObject(personaManager)
+            // The 451 agent IS the sheet: the intake conversation fronts the
+            // creation form, replacing the handle-wizard maze.
+            NavigationStack {
+                Agent451PersonaIntakeView(personaManager: personaManager, action: nil)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Close") { showingCreate = false }
+                        }
+                    }
+            }
         }
         .sheet(isPresented: $showAcceptProposal) {
             NavigationStack {

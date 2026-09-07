@@ -85,11 +85,6 @@
 /* End PBXFileSystemSynchronizedGroupBuildPhaseMembershipExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
-		C0000A5100000000000000C1 /* Common */ = {
-			isa = PBXFileSystemSynchronizedRootGroup;
-			path = Common;
-			sourceTree = "<group>";
-		};
 		86A28B5F2E6EFB5800C25AF1 /* thesis */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			exceptions = (
@@ -115,6 +110,11 @@
 				9C918CD665364F40AA6ADDBC /* Exceptions for "Signator/Signator" folder in "Compile Sources" phase from "Signator" target */,
 			);
 			path = Signator/Signator;
+			sourceTree = "<group>";
+		};
+		C0000A5100000000000000C1 /* Common */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Common;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -169,13 +169,13 @@
 			children = (
 				B6A447872FF8C0B00009046A /* 451Clients.xcodeproj */,
 				B6A447842FF8C0AD0009046A /* 451Clients.xcodeproj */,
-				B687077B2FFAEA7B00025DF2 /* Common */,
 				86A28B5F2E6EFB5800C25AF1 /* thesis */,
 				A19F41962215402FB03562AC /* Signator/Signator */,
 				86A28B6D2E6EFB5B00C25AF1 /* wordsmatterTests */,
 				86A28B772E6EFB5B00C25AF1 /* wordsmatterUITests */,
 				8647FBCA2E71B8220052666E /* Frameworks */,
 				86A28B5E2E6EFB5800C25AF1 /* Products */,
+				B6C8C6BB303C709D00E657DA /* Recovered References */,
 			);
 			sourceTree = "<group>";
 		};
@@ -200,6 +200,14 @@
 			name = Products;
 			sourceTree = "<group>";
 		};
+		B6C8C6BB303C709D00E657DA /* Recovered References */ = {
+			isa = PBXGroup;
+			children = (
+				C0000A5100000000000000C1 /* Common */,
+			);
+			name = "Recovered References";
+			sourceTree = "<group>";
+		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
@@ -216,8 +224,8 @@
 			dependencies = (
 			);
 			fileSystemSynchronizedGroups = (
-				C0000A5100000000000000C1 /* Common */,
 				A19F41962215402FB03562AC /* Signator/Signator */,
+				C0000A5100000000000000C1 /* Common */,
 			);
 			name = Signator;
 			packageProductDependencies = (
@@ -240,8 +248,8 @@
 			dependencies = (
 			);
 			fileSystemSynchronizedGroups = (
-				C0000A5100000000000000C1 /* Common */,
 				86A28B5F2E6EFB5800C25AF1 /* thesis */,
+				C0000A5100000000000000C1 /* Common */,
 			);
 			name = thesis;
 			packageProductDependencies = (
@@ -266,8 +274,8 @@
 				86A28B6C2E6EFB5B00C25AF1 /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
-				C0000A5100000000000000C1 /* Common */,
 				86A28B6D2E6EFB5B00C25AF1 /* wordsmatterTests */,
+				C0000A5100000000000000C1 /* Common */,
 			);
 			name = thesisTests;
 			packageProductDependencies = (
@@ -290,8 +298,8 @@
 				86A28B762E6EFB5B00C25AF1 /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
-				C0000A5100000000000000C1 /* Common */,
 				86A28B772E6EFB5B00C25AF1 /* wordsmatterUITests */,
+				C0000A5100000000000000C1 /* Common */,
 			);
 			name = thesisUITests;
 			packageProductDependencies = (
@@ -364,13 +372,6 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				B68707AD2FFAEA7B00025DF2 /* onboarding5.mov in Resources */,
-				B68707AE2FFAEA7B00025DF2 /* onboarding2.mov in Resources */,
-				B68707AF2FFAEA7B00025DF2 /* onboarding7.mov in Resources */,
-				B68707B02FFAEA7B00025DF2 /* onboarding1.mov in Resources */,
-				B68707B12FFAEA7B00025DF2 /* onboarding3.mov in Resources */,
-				B68707B22FFAEA7B00025DF2 /* onboarding6.mov in Resources */,
-				B68707B32FFAEA7B00025DF2 /* onboarding4.mov in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -378,13 +379,6 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				B687081D2FFAEA7B00025DF2 /* onboarding5.mov in Resources */,
-				B687081E2FFAEA7B00025DF2 /* onboarding2.mov in Resources */,
-				B687081F2FFAEA7B00025DF2 /* onboarding7.mov in Resources */,
-				B68708202FFAEA7B00025DF2 /* onboarding1.mov in Resources */,
-				B68708212FFAEA7B00025DF2 /* onboarding3.mov in Resources */,
-				B68708222FFAEA7B00025DF2 /* onboarding6.mov in Resources */,
-				B68708232FFAEA7B00025DF2 /* onboarding4.mov in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -392,13 +386,6 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				B68707E52FFAEA7B00025DF2 /* onboarding5.mov in Resources */,
-				B68707E62FFAEA7B00025DF2 /* onboarding2.mov in Resources */,
-				B68707E72FFAEA7B00025DF2 /* onboarding7.mov in Resources */,
-				B68707E82FFAEA7B00025DF2 /* onboarding1.mov in Resources */,
-				B68707E92FFAEA7B00025DF2 /* onboarding3.mov in Resources */,
-				B68707EA2FFAEA7B00025DF2 /* onboarding6.mov in Resources */,
-				B68707EB2FFAEA7B00025DF2 /* onboarding4.mov in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -406,13 +393,6 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				B68708552FFAEA7B00025DF2 /* onboarding5.mov in Resources */,
-				B68708562FFAEA7B00025DF2 /* onboarding2.mov in Resources */,
-				B68708572FFAEA7B00025DF2 /* onboarding7.mov in Resources */,
-				B68708582FFAEA7B00025DF2 /* onboarding1.mov in Resources */,
-				B68708592FFAEA7B00025DF2 /* onboarding3.mov in Resources */,
-				B687085A2FFAEA7B00025DF2 /* onboarding6.mov in Resources */,
-				B687085B2FFAEA7B00025DF2 /* onboarding4.mov in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

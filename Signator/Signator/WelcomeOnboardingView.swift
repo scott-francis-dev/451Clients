@@ -177,8 +177,11 @@ struct WelcomeOnboardingView: View {
             }
         }
         .sheet(isPresented: $showFullPersonaCreation) {
+            // The 451 agent IS the sheet — the intake conversation fronts the
+            // creation form (visitor-overlays never stack on sheets). The old
+            // PublicOrPrivateSelectionView wizard chain is superseded here.
             NavigationStack {
-                PublicOrPrivateSelectionView(personaManager: personaManager)
+                Agent451PersonaIntakeView(personaManager: personaManager, action: nil)
                     .toolbar {
                         ToolbarItem(placement: .cancellationAction) {
                             Button("Cancel") {
