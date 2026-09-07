@@ -820,9 +820,12 @@ struct ConsentFormFlowView: View {
         )
         // The contract the parent-side flow reads: that signing is open to
         // anyone holding the code, and (via `variables`) exactly what to ask.
+        // "openSigning" used to live here. The server never read it — it reads
+        // `signingPolicy == "open"` — so no access code was ever minted and the flow
+        // reported "the server did not mint an access code" every single time. It is
+        // now declared through the envelope, in the key the server actually reads.
         metadata.customFields = [
             "requestType": "consent-form",
-            "openSigning": "true",
             "issuerDID": issuer.id,
             "issuerName": issuer.name
         ]
@@ -840,11 +843,21 @@ struct ConsentFormFlowView: View {
         metadata.customFields?["consentText"] = documentText
 
         do {
-            let response = try await DocumentSigningService.uploadDocument(
-                documentData: Data(documentText.utf8),
-                originalFilename: "consent-form.txt",
+            // Private: a consent form is readable by the parents who sign it, not the world.
+            // Open signing is a separate question from access rights, and the server treats
+            // them separately — this is what lets a coach publish without a domain.
+            let body = try Server451DocumentEnvelope.make(
+                content: documentText,
                 metadata: metadata,
-                useEmbeddedMetadata: false
+                author: issuer,
+                accessRights: .privateRights,
+                signingPolicy: "open"
+            )
+            let response = try await DocumentSigningService.uploadDocument(
+                documentData: body,
+                originalFilename: "consent-form.json",
+                metadata: nil,
+                useEmbeddedMetadata: true
             )
 
             // Keep the coach's own record (and the code) locally — this is
@@ -1642,11 +1655,27 @@ struct NotarizeDocumentFlowView: View {
                 "certificateText": certificateText
             ]
 
-            let response = try await DocumentSigningService.uploadDocument(
-                documentData: Data(certificateText.utf8),
-                originalFilename: "notarial-certificate.txt",
+            // The people who appeared are listed as participants so the certificate reaches
+            // their To Sign feed, which is where this app's "sign to acknowledge receipt"
+            // convention lives — SignDocumentView already renders notarial-certificate detail
+            // for exactly that screen. The `witnesses` list would deliver the document and push
+            // a notification but never surface it as signable, leaving that UI unreachable.
+            //
+            // Note this does mean the certificate reads as incomplete until they acknowledge.
+            // Whether a notary's act should wait on the parties is a product question, not a
+            // transport one, and is worth deciding separately.
+            let body = try Server451DocumentEnvelope.make(
+                content: certificateText,
                 metadata: metadata,
-                useEmbeddedMetadata: false
+                author: notary,
+                accessRights: .privateRights,
+                participants: appeared.map(\.id)
+            )
+            let response = try await DocumentSigningService.uploadDocument(
+                documentData: body,
+                originalFilename: "notarial-certificate.json",
+                metadata: nil,
+                useEmbeddedMetadata: true
             )
 
             let entry = NotaryJournalEntry(
@@ -2520,11 +2549,19 @@ struct CredentialComposerView: View {
                 "manifestText": manifest
             ]
 
-            let response = try await DocumentSigningService.uploadDocument(
-                documentData: Data(manifest.utf8),
-                originalFilename: "credential-package.txt",
+            // Self-attested and self-addressed: nobody else is named, so there is no party
+            // list and requiredSignatures stays at the sealer alone.
+            let body = try Server451DocumentEnvelope.make(
+                content: manifest,
                 metadata: metadata,
-                useEmbeddedMetadata: false
+                author: persona,
+                accessRights: .privateRights
+            )
+            let response = try await DocumentSigningService.uploadDocument(
+                documentData: body,
+                originalFilename: "credential-package.json",
+                metadata: nil,
+                useEmbeddedMetadata: true
             )
 
             let record = CredentialPackageRecord(
@@ -3112,11 +3149,23 @@ struct MilestoneContractComposerView: View {
         metadata.customFields = custom
 
         do {
-            let response = try await DocumentSigningService.uploadDocument(
-                documentData: Data(contractText.utf8),
-                originalFilename: "milestone-contract.txt",
+            // Both lists are required signatures, and sending them is the whole point: without
+            // them the server published this with requiredSignatures: 1, so the contract
+            // completed the instant its author signed and neither the other party nor the
+            // appointed verifier was ever waited on.
+            let body = try Server451DocumentEnvelope.make(
+                content: contractText,
                 metadata: metadata,
-                useEmbeddedMetadata: false
+                author: issuer,
+                accessRights: .privateRights,
+                participants: [partyB.did],
+                verifiers: [verifier.did]
+            )
+            let response = try await DocumentSigningService.uploadDocument(
+                documentData: body,
+                originalFilename: "milestone-contract.json",
+                metadata: nil,
+                useEmbeddedMetadata: true
             )
 
             let tmp = FileManager.default.temporaryDirectory
@@ -3553,11 +3602,21 @@ struct VerdictSigningView: View {
                 "verdictText": verdictText
             ]
 
-            let response = try await DocumentSigningService.uploadDocument(
-                documentData: Data(verdictText.utf8),
-                originalFilename: "milestone-verdict.txt",
+            // Both contract parties, so the verdict lands in their To Sign feed — signing it is
+            // acknowledgment of receipt, not agreement. The verdict's authority comes from the
+            // appointment they already signed, not from these signatures.
+            let body = try Server451DocumentEnvelope.make(
+                content: verdictText,
                 metadata: metadata,
-                useEmbeddedMetadata: false
+                author: verifier,
+                accessRights: .privateRights,
+                participants: [appointment.partyADID, appointment.partyBDID]
+            )
+            let response = try await DocumentSigningService.uploadDocument(
+                documentData: body,
+                originalFilename: "milestone-verdict.json",
+                metadata: nil,
+                useEmbeddedMetadata: true
             )
 
             MilestoneVerdictStore.shared.append(MilestoneVerdictRecord(

@@ -721,11 +721,24 @@ struct PublishingAccessRequestView: View {
                 "personPart": personPart ?? ""
             ]
 
-            _ = try await DocumentSigningService.uploadDocument(
-                documentData: documentData,
-                originalFilename: "publishing-access-request.json",
+            // This one was already JSON, but sent multipart — so the server, which reads the
+            // whole body as the document, never saw the metadata part at all. The envelope
+            // carries the same payload as the document body with the declarations inside it.
+            //
+            // The domain owner is a participant: their signature is the grant.
+            let requestJSON = String(data: documentData, encoding: .utf8) ?? "{}"
+            let body = try Server451DocumentEnvelope.make(
+                content: requestJSON,
                 metadata: metadata,
-                useEmbeddedMetadata: false
+                author: requester,
+                accessRights: .privateRights,
+                participants: [ownerDID]
+            )
+            _ = try await DocumentSigningService.uploadDocument(
+                documentData: body,
+                originalFilename: "publishing-access-request.json",
+                metadata: nil,
+                useEmbeddedMetadata: true
             )
             await MainActor.run { submitted = true }
         } catch {

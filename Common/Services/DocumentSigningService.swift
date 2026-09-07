@@ -326,7 +326,7 @@ public struct DocumentSigningService {
     /// The `metadata` parameter is DEPRECATED and only kept for backward compatibility.
     /// Prefer embedding metadata in the document using one of these methods:
     /// - PDF: XMP metadata + PDF Info dictionary
-    /// - JSON: Top-level @metadata field
+    /// - JSON: Top-level `metadata` field (see Server451DocumentEnvelope)
     /// - Text/Markdown: Frontmatter block
     /// - Other formats: 451 wrapper format
     ///

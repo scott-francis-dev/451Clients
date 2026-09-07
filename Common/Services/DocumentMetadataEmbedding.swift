@@ -139,8 +139,13 @@ public struct DocumentMetadataEmbedder {
             throw EmbeddingError.embeddingFailed("Could not convert metadata to JSON dictionary")
         }
         
-        // Add metadata as top-level field
-        json["@metadata"] = metadataDict
+        // Add metadata as top-level field.
+        //
+        // The key is `metadata`, not `@metadata`. The server's extractJsonMetadata reads
+        // `document["metadata"]` and throws "metadata block is missing" on anything else —
+        // and DocumentController swallows that with `try?`, so an `@metadata` document failed
+        // with a misleading "missing accessrights" instead of naming the real cause.
+        json["metadata"] = metadataDict
         json["@format"] = "451"
         json["@version"] = "1.0"
         
