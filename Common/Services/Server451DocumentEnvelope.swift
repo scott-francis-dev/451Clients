@@ -30,11 +30,13 @@
 //
 
 import Foundation
+import CryptoKit
 
 public enum Server451DocumentEnvelope {
 
     public enum EnvelopeError: Error {
         case encodingFailed(String)
+        case signingFailed(String)
     }
 
     /// The server accepts exactly these two, and supplies no default — a document that
@@ -98,7 +100,9 @@ public enum Server451DocumentEnvelope {
         block["documentId"] = metadata.id ?? UUID().uuidString
         block["version"] = "1.0"
         block["authorDIDs"] = [author.id]
-        block["documentPublicKey"] = author.publicKeyBase64
+        // An array, matching the shape the server's own consent-flow test publishes. The
+        // extractor converts an NSArray here and merely null-checks anything else.
+        block["documentPublicKey"] = [author.publicKeyBase64]
 
         // An array, deliberately, and this one is worth stating plainly: a *dictionary* here gets
         // flattened into "personaPublicKeys.<did>" with the parent key removed, which then fails
@@ -125,17 +129,64 @@ public enum Server451DocumentEnvelope {
         // requiredSignatures — a certificate about you does not wait on you.
         if !witnesses.isEmpty { block["witnesses"] = witnesses }
 
-        let envelope: [String: Any] = [
-            "metadata": block,
-            "content": content
-        ]
+        // ---- The submitter signature ------------------------------------------------------
+        //
+        // Not optional. A document with no `metadata.submitterSignature` is refused outright:
+        //
+        //   403 "Missing metadata.submitterSignature; the document must be signed by its
+        //        claimed author … so authorship is accountable."
+        //
+        // It is also what makes the author's own row land as `verified` rather than leaving
+        // them permanently owing a signature on their own document.
+        //
+        // The digest is computed exactly as the server recomputes it in
+        // `canonicalSubmitterDigest`: blank the signature field, serialise the *whole
+        // envelope* with sorted keys, unescape the forward slashes JSONSerialization adds,
+        // and SHA-256 the result. The signature is then over a fixed message that binds the
+        // author and the declared access rights to that digest — which is why accessrights
+        // cannot be quietly changed after the fact.
+        block["submitterSignature"] = ""
 
+        let unsigned: [String: Any] = ["metadata": block, "content": content]
+        let digest = try canonicalDigest(of: unsigned)
+
+        let message = "451-SUBMIT:\(author.id):\(accessRights.rawValue):\(digest)"
         do {
-            // Sorted keys so the same document serialises the same way twice. The server's
-            // canonical digest sorts too, so this keeps the two in step.
+            let signature = try SecureEnclaveKeyStore.sign(Data(message.utf8), for: author.id)
+            block["submitterSignature"] = Data(signature.derRepresentation).base64EncodedString()
+        } catch {
+            throw EnvelopeError.signingFailed(
+                "Could not sign as \(author.id). A document must be signed by its author: \(error)")
+        }
+
+        let envelope: [String: Any] = ["metadata": block, "content": content]
+        do {
+            // Sorted keys so the same document serialises the same way twice, and so the
+            // bytes the server re-derives the digest from are the bytes we signed over.
             return try JSONSerialization.data(withJSONObject: envelope, options: [.sortedKeys])
         } catch {
             throw EnvelopeError.encodingFailed("Could not serialise envelope: \(error)")
         }
+    }
+
+    /// The digest the server recomputes in `DocumentController.canonicalSubmitterDigest`.
+    ///
+    /// The unescaping is not cosmetic: `JSONSerialization` writes `\/` for a forward slash and
+    /// the server strips those before hashing, so a handle or URL anywhere in the metadata
+    /// makes the two digests disagree unless this does the same.
+    private static func canonicalDigest(of object: [String: Any]) throws -> String {
+        let bytes: Data
+        do {
+            bytes = try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
+        } catch {
+            throw EnvelopeError.encodingFailed("Could not canonicalise envelope: \(error)")
+        }
+        guard let text = String(data: bytes, encoding: .utf8) else {
+            throw EnvelopeError.encodingFailed("Canonical envelope was not valid UTF-8.")
+        }
+        let canonical = text.replacingOccurrences(of: "\\/", with: "/")
+        return SHA256.hash(data: Data(canonical.utf8))
+            .compactMap { String(format: "%02x", $0) }
+            .joined()
     }
 }

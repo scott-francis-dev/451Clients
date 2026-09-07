@@ -279,10 +279,24 @@ does not depend on who is asking and the parameter implies it does.
 3. ~~**Rename the keys**~~ **Done 2026-09-07**, folded into step 2 as predicted — `signingPolicy:
    "open"`, explicit `accessrights`, `participants` / `verifiers` as real arrays.
 
-   > Still **unverified end-to-end**: that an access code is actually minted, and that
-   > `requiredSignatures` counts the named parties. Both envelope shapes clear every metadata
-   > gate against explore `:8883` and fail only on the test DID not being registered on-chain.
-   > Finishing the proof needs a persona registered on that instance.
+   > **Verified end-to-end 2026-09-07** against explore `:8883` with real registered personas —
+   > `Scripts/envelope-contract-test.mjs`, 10/10. An access code is minted and resolves, a
+   > stranger on no roster is accepted for signing, the author lands `verified` rather than
+   > owing a signature on their own document, and a milestone contract reports
+   > `requiredSignatures: 3` with both the named party and the verifier pending.
+   >
+   > **The fifth mismatch, which only publishing found.** Reading the server source caught four
+   > disagreements. It did not catch that `metadata.submitterSignature` is *required* — without
+   > it every publish is `403 "Missing metadata.submitterSignature; the document must be signed
+   > by its claimed author … so authorship is accountable."` The envelope now signs, computing
+   > the digest exactly as `canonicalSubmitterDigest` recomputes it: blank the field, sort keys
+   > over the whole envelope, unescape `\/`, SHA-256, then sign
+   > `451-SUBMIT:<did>:<accessrights>:<digest>`. This is also what makes the author's own row
+   > verified. Corrected in `4d1e4a2`.
+   >
+   > Also settled: `accessrights: "private"` publishes fine from a persona with no verified
+   > domain. The comment in S451's `consent-flow-test.mjs` saying private needs a domain- or
+   > email-verified persona is stale — it predates the audience-gate fix.
    >
    > One product question was decided by default and is worth revisiting: notarial certificates
    > and milestone verdicts list their recipients as `participants`, so they reach the To Sign
