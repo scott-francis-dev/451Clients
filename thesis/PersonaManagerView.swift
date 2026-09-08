@@ -55,7 +55,7 @@ struct PersonaManagerView: View {
         // Single flow: server-backed PersonaCreationView
         .sheet(isPresented: $showingCreatePersona) {
             NavigationStack {
-                PersonaCreationView()
+                PersonaCreationView(personaManager: personaManager)
             }
             .environmentObject(personaManager)
         }

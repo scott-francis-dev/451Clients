@@ -33,24 +33,8 @@ struct RootView: View {
     }
 }
 
-// MARK: - One-Time Persona Data Structure
-struct OneTimePersonaData: Codable {
-    let name: String?
-    let givenName: String?
-    let address: Address?
-    let email: String?
-    let ssn: String?
-    let documentID: String?
-    let requestID: String?
-    
-    struct Address: Codable {
-        let street: String?
-        let city: String?
-        let state: String?
-        let zip: String?
-        let country: String?
-    }
-}
+// `OneTimePersonaData` now lives in Common/Models — PersonaCreationView is shared, and it
+// takes this type as an argument, so both app targets have to see it.
 
 // MARK: - Welcome Flow View
 struct WelcomeFlowView: View {

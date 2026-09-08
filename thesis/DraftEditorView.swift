@@ -403,7 +403,7 @@ struct DraftEditorView: View {
         // a persona exists.
         .requiresPersona(personaManager, isActive: $publishRequested, onSatisfied: performPublish) {
             NavigationStack {
-                PersonaCreationView()
+                PersonaCreationView(personaManager: personaManager)
                     .environmentObject(personaManager)
             }
         }
