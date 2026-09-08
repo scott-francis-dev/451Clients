@@ -94,6 +94,36 @@ There is no multipart parsing.
 The one flow that works — `EnhancedSendSigningFlowView.swift:1165` (**signdoc**, **template**) —
 uses `useEmbeddedMetadata: true`.
 
+> **CORRECTION, 2026-09-08.** "The one flow that works" was too generous. `useEmbeddedMetadata:
+> true` is necessary but not sufficient: what actually decides it is the *document format*, and
+> only one format currently survives the server's extractor.
+>
+> | Picked document | Client branch | Result |
+> |---|---|---|
+> | `.json` | `embedIntoJSON` | **works** — since the `@metadata` → `metadata` fix (`3c628f2`) |
+> | `.pdf` | `embedIntoPDF` (XMP) | **broken** — verified, see below |
+> | `.txt` / `.md` | `embedIntoText` | **broken** — the server has no text branch (§5) |
+> | `.jpg/.png/.gif` | `wrapWithMetadata` | **broken** — the `451M` wrapper destroys the image magic, so `determineFileType` returns `.unknown` and throws |
+> | anything else | `wrapWithMetadata` | **broken** — same wrapper |
+>
+> And `signdoc`'s *inline text* path passes `suggestedFilename: "document.txt"`
+> (`EnhancedSendSigningFlowView.swift:775`), so typing a document in the app takes the broken
+> text branch. In practice signdoc works only when the user picks a `.json` file, which is not
+> a thing people sign.
+>
+> **The PDF case is proven, not inferred.** A blank PDF run through `embedIntoPDF` verbatim and
+> posted to explore returns `400 missing accessrights` — while the bytes demonstrably contain
+> both `xpacket` and `dc451:metadata`. The cause is on the server:
+> `MetadataExtractor.XMPParserDelegate` stores `metadata[elementName] = <text>`, so
+> `<dc451:metadata>` arrives as an unparsed **JSON string** and the five required keys
+> (`documentId`, `version`, `authorDIDs`, `documentPublicKey`, `personaPublicKeys`) never
+> materialise. `extractAndReturnMetadata` throws, `DocumentController` swallows it with `try?`,
+> and it surfaces as the same misleading missing-`accessrights` 400 as everything else.
+>
+> The fix is the exact mirror of the `@metadata` one and belongs on the server: when an XMP
+> element's text parses as a JSON object, merge that object rather than storing the string.
+> Not made — it needs a deploy, and deploys need the signing keychain.
+
 **Empirically confirmed** against explore `:8883` with a multipart body built exactly as the client
 builds it:
 
