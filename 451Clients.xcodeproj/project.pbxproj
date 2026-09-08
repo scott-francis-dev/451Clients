@@ -275,7 +275,6 @@
 			);
 			fileSystemSynchronizedGroups = (
 				86A28B6D2E6EFB5B00C25AF1 /* wordsmatterTests */,
-				C0000A5100000000000000C1 /* Common */,
 			);
 			name = thesisTests;
 			packageProductDependencies = (
