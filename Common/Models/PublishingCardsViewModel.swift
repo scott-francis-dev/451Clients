@@ -1,3 +1,24 @@
+//
+//  PublishingCardsViewModel.swift
+//  451Clients
+//
+//  Drives the four publishing phase cards (S3, blockchain, signature, indexing).
+//
+//  Was a twin: thesis and Signator each had a copy, byte-identical apart from a simulated
+//  publish sequence only thesis used. `Common/Views/ProgressStatusCardView.swift` already
+//  referenced this type, so the shared layer depended on something only the app targets
+//  defined.
+//
+//  That inversion is fixed here, but it was not the only one: `Common/Views/WitnessFlowView.swift`
+//  still reaches for `AppTopHeader`, `GlassCardButton` and `PhotoPicker`, each of which is
+//  itself duplicated across thesis and Signator rather than shared. Common does not yet
+//  compile on its own.
+//
+//  The simulation stayed behind, in `thesis/PublishingCardsViewModel+Simulation.swift`: it is
+//  demo scaffolding for a placeholder UI, and pulling it here would have shipped it into
+//  Signator, which has no caller for it.
+//
+
 import SwiftUI
 import Combine
 
