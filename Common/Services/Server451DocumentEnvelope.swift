@@ -74,6 +74,79 @@ public enum Server451DocumentEnvelope {
         witnesses: [String] = []
     ) throws -> Data {
 
+        var block = try metadataBlock(
+            metadata: metadata,
+            author: author,
+            accessRights: accessRights,
+            signingPolicy: signingPolicy,
+            requestedAccessCode: requestedAccessCode,
+            participants: participants,
+            verifiers: verifiers,
+            witnesses: witnesses
+        )
+
+        // ---- The submitter signature ------------------------------------------------------
+        //
+        // Not optional. A document with no `metadata.submitterSignature` is refused outright:
+        //
+        //   403 "Missing metadata.submitterSignature; the document must be signed by its
+        //        claimed author … so authorship is accountable."
+        //
+        // It is also what makes the author's own row land as `verified` rather than leaving
+        // them permanently owing a signature on their own document.
+        //
+        // The digest is computed exactly as the server recomputes it in
+        // `canonicalSubmitterDigest`: blank the signature field, serialise the *whole
+        // envelope* with sorted keys, unescape the forward slashes JSONSerialization adds,
+        // and SHA-256 the result. The signature is then over a fixed message that binds the
+        // author and the declared access rights to that digest — which is why accessrights
+        // cannot be quietly changed after the fact.
+        //
+        // Blanking works here because the envelope is re-serialised after signing, so the
+        // field's width is free to change. A PDF cannot do that — its xref table stores byte
+        // offsets — which is why `Server451PDFEnvelope` reserves a fixed-width hole instead.
+        block["submitterSignature"] = ""
+
+        let unsigned: [String: Any] = ["metadata": block, "content": content]
+        let digest = try canonicalDigest(of: unsigned)
+
+        let message = "451-SUBMIT:\(author.id):\(accessRights.rawValue):\(digest)"
+        do {
+            let signature = try SecureEnclaveKeyStore.sign(Data(message.utf8), for: author.id)
+            block["submitterSignature"] = Data(signature.derRepresentation).base64EncodedString()
+        } catch {
+            throw EnvelopeError.signingFailed(
+                "Could not sign as \(author.id). A document must be signed by its author: \(error)")
+        }
+
+        let envelope: [String: Any] = ["metadata": block, "content": content]
+        do {
+            // Sorted keys so the same document serialises the same way twice, and so the
+            // bytes the server re-derives the digest from are the bytes we signed over.
+            return try JSONSerialization.data(withJSONObject: envelope, options: [.sortedKeys])
+        } catch {
+            throw EnvelopeError.encodingFailed("Could not serialise envelope: \(error)")
+        }
+    }
+
+    /// The metadata block both envelopes publish, minus `submitterSignature`.
+    ///
+    /// Shared because the required-key contract is the expensive knowledge here — five keys
+    /// whose absence is reported as a missing sixth — and a second copy of it would drift.
+    /// The signature is deliberately *not* set: JSON blanks the field and re-serialises,
+    /// while a PDF must reserve a fixed-width hole it can overwrite in place. See
+    /// `Server451PDFEnvelope`.
+    static func metadataBlock(
+        metadata: DocumentMetadata451,
+        author: Persona,
+        accessRights: AccessRights,
+        signingPolicy: String? = nil,
+        requestedAccessCode: String? = nil,
+        participants: [String] = [],
+        verifiers: [String] = [],
+        witnesses: [String] = []
+    ) throws -> [String: Any] {
+
         // Start from the typed metadata's own encoded form so nothing a flow already sets is lost.
         var block: [String: Any]
         do {
@@ -129,44 +202,7 @@ public enum Server451DocumentEnvelope {
         // requiredSignatures — a certificate about you does not wait on you.
         if !witnesses.isEmpty { block["witnesses"] = witnesses }
 
-        // ---- The submitter signature ------------------------------------------------------
-        //
-        // Not optional. A document with no `metadata.submitterSignature` is refused outright:
-        //
-        //   403 "Missing metadata.submitterSignature; the document must be signed by its
-        //        claimed author … so authorship is accountable."
-        //
-        // It is also what makes the author's own row land as `verified` rather than leaving
-        // them permanently owing a signature on their own document.
-        //
-        // The digest is computed exactly as the server recomputes it in
-        // `canonicalSubmitterDigest`: blank the signature field, serialise the *whole
-        // envelope* with sorted keys, unescape the forward slashes JSONSerialization adds,
-        // and SHA-256 the result. The signature is then over a fixed message that binds the
-        // author and the declared access rights to that digest — which is why accessrights
-        // cannot be quietly changed after the fact.
-        block["submitterSignature"] = ""
-
-        let unsigned: [String: Any] = ["metadata": block, "content": content]
-        let digest = try canonicalDigest(of: unsigned)
-
-        let message = "451-SUBMIT:\(author.id):\(accessRights.rawValue):\(digest)"
-        do {
-            let signature = try SecureEnclaveKeyStore.sign(Data(message.utf8), for: author.id)
-            block["submitterSignature"] = Data(signature.derRepresentation).base64EncodedString()
-        } catch {
-            throw EnvelopeError.signingFailed(
-                "Could not sign as \(author.id). A document must be signed by its author: \(error)")
-        }
-
-        let envelope: [String: Any] = ["metadata": block, "content": content]
-        do {
-            // Sorted keys so the same document serialises the same way twice, and so the
-            // bytes the server re-derives the digest from are the bytes we signed over.
-            return try JSONSerialization.data(withJSONObject: envelope, options: [.sortedKeys])
-        } catch {
-            throw EnvelopeError.encodingFailed("Could not serialise envelope: \(error)")
-        }
+        return block
     }
 
     /// The digest the server recomputes in `DocumentController.canonicalSubmitterDigest`.
@@ -182,7 +218,7 @@ public enum Server451DocumentEnvelope {
     /// reimplementation that sorts by bytes produces a digest the server refuses with "Author
     /// signature does not verify" — which reads like a key problem and is not one.
     /// `Scripts/envelope-contract-test.mjs` documents the working ordering.
-    private static func canonicalDigest(of object: [String: Any]) throws -> String {
+    static func canonicalDigest(of object: [String: Any]) throws -> String {
         let bytes: Data
         do {
             bytes = try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
