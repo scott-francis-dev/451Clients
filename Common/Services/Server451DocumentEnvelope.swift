@@ -103,8 +103,7 @@ public enum Server451DocumentEnvelope {
         // cannot be quietly changed after the fact.
         //
         // Blanking works here because the envelope is re-serialised after signing, so the
-        // field's width is free to change. A PDF cannot do that — its xref table stores byte
-        // offsets — which is why `Server451PDFEnvelope` reserves a fixed-width hole instead.
+        // field's width is free to change.
         block["submitterSignature"] = ""
 
         let unsigned: [String: Any] = ["metadata": block, "content": content]
@@ -129,13 +128,11 @@ public enum Server451DocumentEnvelope {
         }
     }
 
-    /// The metadata block both envelopes publish, minus `submitterSignature`.
+    /// The metadata block a submitted 451 document carries, minus `submitterSignature`.
     ///
-    /// Shared because the required-key contract is the expensive knowledge here — five keys
-    /// whose absence is reported as a missing sixth — and a second copy of it would drift.
-    /// The signature is deliberately *not* set: JSON blanks the field and re-serialises,
-    /// while a PDF must reserve a fixed-width hole it can overwrite in place. See
-    /// `Server451PDFEnvelope`.
+    /// Separated from `make` because the required-key contract is the expensive knowledge here
+    /// — five keys whose absence the server reports as a missing sixth — and it is worth being
+    /// able to build that block without also committing to how it gets signed.
     static func metadataBlock(
         metadata: DocumentMetadata451,
         author: Persona,
