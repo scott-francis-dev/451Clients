@@ -1,8 +1,29 @@
+//
+//  QuickActionMediaCaptureView.swift
+//  451Clients
+//
+//  Camera/mic capture for witness media, used by Signator's create deck and thesis's actions tab.
+//
+//  Was a twin. Signator's copy is kept because it is the superset, not because it is Signator's:
+//  it goes through `PlatformImage` / `Image(platformImage:)`, ships a real AppKit
+//  `CameraPreviewView`, and narrows Core Location's authorized states on macOS. thesis's copy had
+//  hardcoded `UIImage`, stubbed the macOS preview to a black rectangle, and wrapped the whole file
+//  in `#if os(iOS)` — which is what let the UIKit types pass.
+//
+//  thesis calls this behind its own `#if os(iOS)` guard and falls back to a placeholder elsewhere;
+//  that call site is left alone. Making the view build on macOS does not oblige thesis to show it.
+//
 import SwiftUI
 import CoreLocation
 import AVFoundation
+// Combine: the @Published properties below need it explicitly under MemberImportVisibility.
+// thesis's copy imported it and Signator's did not; Signator only got away with that because
+// its macOS build was already failing for unrelated reasons, so this file never compiled there.
+import Combine
 #if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
 #endif
 
 struct QuickActionMediaCaptureView: View {
