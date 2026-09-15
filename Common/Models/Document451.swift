@@ -340,14 +340,50 @@ struct Document451Page: Codable, Identifiable, Equatable, Hashable {
     }
 }
 
-/// Placeholder for Document451RichText (Thesis app provides real implementation)
-/// Signator can use a stub version
-class Document451RichText: Codable {
-    func load(from json: String) {
-        // Thesis app implements this
-        // Signator doesn't need it
-    }
-    
+/// A page's decoded rich text.
+///
+/// Was a stub — "Thesis app implements this, Signator doesn't need it" — which left the shared
+/// layer able to carry a 451 document but not read a page of it. The schema it decodes into now
+/// lives beside this file in `RichDoc.swift`, so every client gets the same answer.
+final class Document451RichText: Codable {
+
+    /// Decoded page content. `nil` for an empty page, or one whose JSON did not parse.
+    private(set) var doc: RichDoc?
+
     init() {}
+    init(doc: RichDoc?) { self.doc = doc }
+
+    /// Decode from the string form `Document451Page.richTextJSON` carries.
+    func load(from json: String) {
+        guard !json.isEmpty, let data = json.data(using: .utf8) else {
+            doc = nil
+            return
+        }
+        doc = try? JSONDecoder().decode(RichDoc.self, from: data)
+    }
+
+    /// Encode back to that same string form.
+    func json() -> String {
+        guard let doc else { return "" }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        guard let data = try? encoder.encode(doc) else { return "" }
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    /// The page's text with formatting dropped — enough for previews, word counts and search.
+    /// Inline objects contribute their `alt` text when they have one, so a described image or
+    /// chart is not silently missing from the prose.
+    var plainText: String {
+        guard let doc else { return "" }
+        return doc.blocks.map { block in
+            block.inlines.map { inline in
+                switch inline {
+                case .text(let run):  return run.text
+                case .object(let obj): return obj.alt ?? ""
+                }
+            }.joined()
+        }.joined(separator: "\n")
+    }
 }
 

@@ -1,5 +1,25 @@
 import Foundation
 
+//
+//  RichDoc.swift
+//  451Clients
+//
+//  The 451 rich-text schema: a JSON encoding of a styled document as blocks of runs.
+//
+//  Lived in thesis/ until now, which made it look like editor code. It is not — it is the format
+//  `Document451Page.richTextJSON` carries, and the shared layer could hold a 451 document without
+//  being able to read a single page of it (`Document451RichText` was a stub saying "Thesis app
+//  implements this"). Moved here so the envelope and its contents sit together.
+//
+//  Still live, not historical: `DocumentBlock.encodeBlocks` in thesis's *current* block editor
+//  routes every text block through this schema, and `VariableIngest.swift` walks `TextRun.attrs`
+//  at publish time to emit the variable objects that reach the server's object index.
+//
+//  The NSAttributedString bridge (`RichTextCodec`) stays in thesis. Reading a document needs the
+//  schema; editing one needs the editor, and the codec is bound to `RichTextAttachment` and the
+//  platform font/colour types.
+//
+
 // Top-level JSON document schema for rich text.
 public struct RichDoc: Codable, Equatable {
     public var version: Int
