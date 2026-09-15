@@ -9,10 +9,15 @@
 //  referenced this type, so the shared layer depended on something only the app targets
 //  defined.
 //
-//  That inversion is fixed here, but it was not the only one: `Common/Views/WitnessFlowView.swift`
-//  still reaches for `AppTopHeader`, `GlassCardButton` and `PhotoPicker`, each of which is
-//  itself duplicated across thesis and Signator rather than shared. Common does not yet
-//  compile on its own.
+//  That inversion is fixed here, and the last three like it are now fixed too: `AppTopHeader`,
+//  `GlassCardButton` and `PhotoPicker` — all reached for by `Common/Views/WitnessFlowView.swift`
+//  while living only in the app targets — are shared as of the Phase 2 collapse. Common no longer
+//  references any type that only an app target declares.
+//
+//  `AppTopHeader` was the awkward one: the two copies drew different chrome, so collapsing to
+//  either would have put one app's branding in the other. It reads `ClientApp` from the
+//  environment instead. Signator had never injected that value, so anything keying off it was
+//  silently getting the `.thesis` default until `SignatorApp` was fixed to declare itself.
 //
 //  The simulation stayed behind, in `thesis/PublishingCardsViewModel+Simulation.swift`: it is
 //  demo scaffolding for a placeholder UI, and pulling it here would have shipped it into

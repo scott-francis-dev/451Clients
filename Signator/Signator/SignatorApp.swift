@@ -20,6 +20,9 @@ struct SignatorApp: App {
     var body: some Scene {
         WindowGroup {
             RootView()
+                // Shared UI in Common/ adapts on this; without it the environment
+                // default (.thesis) would put thesis chrome in the wallet.
+                .environment(\.clientApp, .signator)
         }
     }
 }
