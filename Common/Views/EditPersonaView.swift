@@ -1,3 +1,19 @@
+//
+//  EditPersonaView.swift
+//  451Clients
+//
+//  Editing a persona, shared by both apps.
+//
+//  Was a twin, and lopsided: thesis's copy was 81 lines of name/email fields. Signator's carries
+//  the whole domain-ownership story — claim a domain with a signed DNS record, delegate publishing
+//  rights under it, or request access from a domain you do not own so the request lands in that
+//  owner's To Sign feed. That last path is the one that matters for someone who has an email they
+//  want to verify with but no DNS owner to approve them, and thesis had no answer for it at all.
+//
+//  Brings DomainClaimView, DomainDelegationView (which also declares PublishingAccessRequestView),
+//  InstitutionAdminView and ServerSettingsView into Common alongside it — the chain is closed, so
+//  nothing here reaches back into an app target.
+//
 import Foundation
 import SwiftUI
 import CryptoKit
