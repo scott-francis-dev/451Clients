@@ -900,7 +900,7 @@ struct Agent451HomeView: View {
                         .transition(.scale(scale: 0.05).combined(with: .opacity))
                 }
             }
-            .toolbar(.hidden, for: .navigationBar)
+            .platformNavigationBarVisibility(.hidden)
             .task { await runBriefing() }
             .task { await ghostLoop() }
             .navigationDestination(item: $chosen) { action in

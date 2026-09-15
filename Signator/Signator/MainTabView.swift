@@ -82,7 +82,7 @@ struct MainTabView: View {
                                  showPersonaSheet: $showPersonaSheet,
                                  onNavigate: navigate)
             }
-            .toolbar(Self.tabsAreFadedAway ? .hidden : .automatic, for: .tabBar)
+            .platformTabBarVisibility(Self.tabsAreFadedAway ? .hidden : .automatic)
             .tabItem {
                 Label("To Sign", systemImage: "tray.and.arrow.down.fill")
             }
@@ -93,7 +93,7 @@ struct MainTabView: View {
             Agent451HomeView(personaManager: personaManager,
                              onOpenSignFeed: { selectedTab = 0 },
                              onOpenPeople: { selectedTab = 2 })
-            .toolbar(Self.tabsAreFadedAway ? .hidden : .automatic, for: .tabBar)
+            .platformTabBarVisibility(Self.tabsAreFadedAway ? .hidden : .automatic)
             .tabItem {
                 Label("451", systemImage: "sparkles")
             }
@@ -103,7 +103,7 @@ struct MainTabView: View {
             PeopleTabView(personaManager: personaManager,
                           showPersonaSheet: $showPersonaSheet,
                           onNavigate: navigate)
-            .toolbar(Self.tabsAreFadedAway ? .hidden : .automatic, for: .tabBar)
+            .platformTabBarVisibility(Self.tabsAreFadedAway ? .hidden : .automatic)
             .tabItem {
                 Label("People", systemImage: "person.2.fill")
             }
@@ -202,7 +202,7 @@ struct PeopleTabView: View {
             }
             .background { AgentSurfaceBackdrop() }
             // Match the home: the shared header IS the top; no system bar.
-            .toolbar(.hidden, for: .navigationBar)
+            .platformNavigationBarVisibility(.hidden)
         }
     }
 }
@@ -472,7 +472,7 @@ struct SignRequestsView: View {
         .background { AgentSurfaceBackdrop() }
         // Match the home: no system nav bar on the surface itself — the
         // shared header IS the top. Pushed screens keep their bars.
-        .toolbar(.hidden, for: .navigationBar)
+        .platformNavigationBarVisibility(.hidden)
         // A code someone handed you (consent form, open-signing document)
         // opens the same flow as typing it to the agent or scanning the QR.
         .navigationDestination(isPresented: Binding(

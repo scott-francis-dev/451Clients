@@ -105,9 +105,7 @@ struct InitiatedRequestDetailView: View {
         }
         .navigationTitle("Request Details")
         .inlineNavigationTitle()
-#if os(iOS) || os(watchOS)
-        .toolbar(.visible, for: .navigationBar)
-#endif
+        .platformNavigationBarVisibility(.visible)
     }
     
     private func copyToClipboard(_ text: String) {

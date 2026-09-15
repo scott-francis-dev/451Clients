@@ -216,9 +216,7 @@ struct WitnessFlowView: View {
         }
         .padding(.horizontal)
         .background(Color.white.ignoresSafeArea())
-#if os(iOS) || os(watchOS)
-        .toolbar(.hidden, for: .navigationBar)
-#endif
+        .platformNavigationBarVisibility(.hidden)
     }
 }
 

@@ -90,6 +90,38 @@ extension View {
     }
 }
 
+// MARK: - Toolbar placements
+
+// `ToolbarPlacement.navigationBar` and `.tabBar` do not exist on macOS, which has neither. Calling
+// `.toolbar(_:for:)` with them is what kept the Signator target from building there.
+//
+// These no-op on macOS rather than redirecting to `.windowToolbar`. The iOS calls are per-screen
+// ("the shared header IS the top; no system bar"), while a macOS window toolbar is per-window, so
+// hiding it from a pushed screen would reach further than the original code ever asked for.
+// Deciding what macOS chrome should look like is a design question, not a port.
+
+extension View {
+    /// Cross-platform `.toolbar(_:for: .navigationBar)`; no-op on macOS.
+    @ViewBuilder
+    func platformNavigationBarVisibility(_ visibility: Visibility) -> some View {
+#if os(iOS) || os(visionOS)
+        self.toolbar(visibility, for: .navigationBar)
+#else
+        self
+#endif
+    }
+
+    /// Cross-platform `.toolbar(_:for: .tabBar)`; no-op on macOS.
+    @ViewBuilder
+    func platformTabBarVisibility(_ visibility: Visibility) -> some View {
+#if os(iOS) || os(visionOS)
+        self.toolbar(visibility, for: .tabBar)
+#else
+        self
+#endif
+    }
+}
+
 // MARK: - Text input modifiers
 
 enum PlatformKeyboardType {

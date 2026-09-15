@@ -198,7 +198,7 @@ struct SignatorCreateDeckView: View {
                 }
             }
             // Keep the deck itself full-screen (no bar); pushed flows show their own.
-            .toolbar(.hidden, for: .navigationBar)
+            .platformNavigationBarVisibility(.hidden)
             .navigationDestination(item: $chosen) { action in
                 SignatorActionDestination(action: action, personaManager: personaManager)
             }
