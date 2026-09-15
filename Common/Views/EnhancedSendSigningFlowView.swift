@@ -1,3 +1,19 @@
+//
+//  EnhancedSendSigningFlowView.swift
+//  451Clients
+//
+//  The send-for-signature flow, shared by both apps.
+//
+//  Was a twin. Signator's copy is canonical because it is strictly ahead, not because it is
+//  Signator's: it copies a picked file into temp space at pick time (security-scoped access and
+//  iCloud availability are only guaranteed then, and the user may not hit Send until much later),
+//  prefills the form from embedded 451 metadata, and labels a persona by display name instead of
+//  printing its DID twice. It also reaches for the shared `platform*` helpers in
+//  Common/Platform/PlatformCompat.swift rather than inlining `#if os(iOS)` at each call site.
+//
+//  thesis's only unique content was a second `DocumentMetadataEditorSections`; Signator had
+//  already extracted that into DocumentMetadataEditor.swift, which now sits beside this file.
+//
 import SwiftUI
 import UniformTypeIdentifiers
 

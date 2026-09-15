@@ -1,5 +1,20 @@
 //
 //  SendSigningFlowView.swift
+//  451Clients
+//
+//  Review sheet and signer picker for the send flow. Paired with EnhancedSendSigningFlowView.swift,
+//  which declares `SendSigningFlowView` itself and calls the types here — the two move together or
+//  the shared layer ends up depending on app-local types again.
+//
+//  Signator's copy adopted. Its signer rows use the calling-card component (now
+//  Common/Views/PersonaHandleCard.swift) where thesis hand-rolled a handle/DID stack.
+//
+//  It also drops `@MainActor` from the nested `append`/`complete` helpers. That is not a
+//  regression: both are declared inside a `Task { @MainActor in … }` body and inherit its
+//  isolation, so the annotation was redundant.
+//
+//
+//  SendSigningFlowView.swift
 //  451Wallet
 //
 //  Created by User451 on 1/23/26.
