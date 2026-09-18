@@ -79,6 +79,21 @@ extension RichTextCodec {
                 ]
                 let attString = NSAttributedString(attachment: attachment)
                 para.append(attString)
+            case .unknown(let kind, let payload):
+                // An inline this build has no case for. It cannot be drawn, but it must survive
+                // being opened in the editor — dropping it here would delete content on save.
+                let attachment = RichTextAttachment()
+                // objectId is not part of an unknown inline, but the restore path keys off it;
+                // a fresh one is fine because it is never written back — `payload` is.
+                var info: [String: Any] = [
+                    AttachmentUserInfoKeys.objectId: UUID().uuidString,
+                    AttachmentUserInfoKeys.objectKind: kind,
+                ]
+                if let data = try? JSONEncoder().encode(payload) {
+                    info[AttachmentUserInfoKeys.unknownInlinePayload] = String(decoding: data, as: UTF8.self)
+                }
+                attachment.userInfo = info
+                para.append(NSAttributedString(attachment: attachment))
             }
         }
         // Paragraph style
@@ -89,6 +104,9 @@ extension RichTextCodec {
             case .center: ps.alignment = .center
             case .right: ps.alignment = .right
             case .justified: ps.alignment = .justified
+            // A term from a newer writer: keep the default alignment rather than guessing. The
+            // raw value is still on the Block and is re-encoded untouched.
+            case .unknown: break
             }
         }
         // Heading levels reflected as larger font size for now.
@@ -137,10 +155,16 @@ extension RichTextCodec {
             if let attachment = attrs[.attachment] as? RichTextAttachment,
                let info = attachment.userInfo,
                let id = info[AttachmentUserInfoKeys.objectId] as? String,
-               let kindRaw = info[AttachmentUserInfoKeys.objectKind] as? String,
-               let kind = ObjectKind(rawValue: kindRaw) {
-                let object = ObjectRun(id: id, kind: kind)
-                inlines.append(.object(object))
+               let kindRaw = info[AttachmentUserInfoKeys.objectKind] as? String {
+                if let raw = info[AttachmentUserInfoKeys.unknownInlinePayload] as? String,
+                   let payload = try? JSONDecoder().decode([String: JSONValue].self, from: Data(raw.utf8)) {
+                    // Put back the inline form we could not draw, exactly as it arrived.
+                    inlines.append(.unknown(kind: kindRaw, payload: payload))
+                } else {
+                    // ObjectKind is an open vocabulary now: an attachment carrying a kind this
+                    // build does not know keeps its raw term rather than failing to round-trip.
+                    inlines.append(.object(ObjectRun(id: id, kind: ObjectKind(rawValue: kindRaw))))
+                }
             } else {
                 // Text run
                 var rtAttrs = Attributes()

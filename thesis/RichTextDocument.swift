@@ -100,6 +100,9 @@ final class RichTextDocument: ObservableObject {
             case .center: ps.alignment = .center
             case .right: ps.alignment = .right
             case .justified: ps.alignment = .justified
+            // The editor only ever sets the four it has buttons for; an unknown term would come
+            // from a newer document, and leaving the paragraph alone is the honest response.
+            case .unknown: return
             }
             attr.addAttribute(.paragraphStyle, value: ps, range: paraRange)
         }

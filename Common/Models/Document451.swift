@@ -379,8 +379,11 @@ final class Document451RichText: Codable {
         return doc.blocks.map { block in
             block.inlines.map { inline in
                 switch inline {
-                case .text(let run):  return run.text
+                case .text(let run):   return run.text
                 case .object(let obj): return obj.alt ?? ""
+                // An inline form this build predates. It contributes no prose — but it is still
+                // carried in the document and re-encoded intact.
+                case .unknown:         return ""
                 }
             }.joined()
         }.joined(separator: "\n")
