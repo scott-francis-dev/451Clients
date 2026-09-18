@@ -117,9 +117,30 @@ extension RichTextCodec {
         return para
     }
 
+    /// `range` without its paragraph terminator — LF, CR, CRLF or U+2029, whichever ended it.
+    private static func paragraphContentRange(_ attr: NSAttributedString, _ range: NSRange) -> NSRange {
+        let string = attr.string as NSString
+        var content = range
+        while content.length > 0 {
+            let last = string.character(at: content.upperBound - 1)
+            guard last == 0x000A || last == 0x000D || last == 0x2029 else { break }
+            content.length -= 1
+        }
+        return content
+    }
+
     private static func blockFromParagraph(_ attr: NSAttributedString, range: NSRange) -> Block {
+        // `paragraphRange(for:)` hands back the paragraph *including* its terminator. A block is a
+        // paragraph, and `makeAttributedString` already writes a newline between blocks, so keeping
+        // the terminator inside the block's own text meant every open/save added one more — the
+        // spacing grew without bound for as long as someone kept reopening the file.
+        //
+        // Paragraph-level attributes are still read from the untrimmed range, so an empty paragraph
+        // keeps its alignment.
+        let contentRange = paragraphContentRange(attr, range)
+
         var inlines: [Inline] = []
-        var idx = range.location
+        var idx = contentRange.location
         var blockType: BlockType = .paragraph
         var headingLevel: Int? = nil
         var align: TextAlignment? = nil
@@ -147,10 +168,10 @@ extension RichTextCodec {
             }
         }
 
-        while idx < range.upperBound {
+        while idx < contentRange.upperBound {
             var eff = NSRange(location: 0, length: 0)
             let attrs = attr.attributes(at: idx, effectiveRange: &eff)
-            let substring = (attr.string as NSString).substring(with: NSRange(location: idx, length: min(eff.length, range.upperBound - idx)))
+            let substring = (attr.string as NSString).substring(with: NSRange(location: idx, length: min(eff.length, contentRange.upperBound - idx)))
 
             if let attachment = attrs[.attachment] as? RichTextAttachment,
                let info = attachment.userInfo,
