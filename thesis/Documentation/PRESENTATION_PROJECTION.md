@@ -1,7 +1,10 @@
 # The latent presentation — scoping
 
-**Status:** design, decisions *proposed not made*. Companion to `VARIABLE_OBJECT_KIND.md`, and it
-reuses that document's carrier pattern wholesale — read it first.
+**Status:** design. Three decisions made — the carrier is a span (§2), the manifest lives on an
+anchor `ObjectRun` rather than duplicated across the prose (§2), and `EntityKind` moved to
+`Common/` with `case slide` (built). The rest is proposed; §6 lists what is genuinely open.
+Companion to `VARIABLE_OBJECT_KIND.md`, and it reuses that document's carrier pattern wholesale —
+read it first.
 
 Every 451 document already contains its own presentation. A paper has figures sitting in the
 paragraphs that discuss them; jtgs has maps and lists bound to stretches of narration. The deck is
@@ -47,34 +50,70 @@ This is why RTF and `NSAttributedString` were the right substrate. The span *is*
 it, splits split it. No index to recompute.
 
 ```swift
-// RichAttributes.swift — extend the existing vocabulary
-enum EntityKind: String, Codable, CaseIterable { case concept, location, variable, slide }
+// Common/Models/EntityKind.swift — done
+public enum EntityKind: String, Codable, CaseIterable { case concept, location, variable, slide }
+```
+
+### The manifest lives on the graphic; the prose carries only an id
+
+The obvious reading of "attribute on a span" puts the whole manifest in `entityPayload`. That is
+wrong here, and the reason is worth writing down because it is the one place slides differ from
+variables.
+
+`Attributes` hangs off a `TextRun`. A variable is usually one run — a name, a date — so one copy of
+its manifest. A slide spans paragraphs, and a paragraph is a `Block`, so the payload is repeated on
+every run in the span:
+
+```json
+"p1" → entityPayload {"slideID":"s-3","graphic":"jordan_rift","include":true}
+"p2" → entityPayload {"slideID":"s-3","graphic":"jordan_rift","include":true}   ← again
+```
+
+Three, ten, thirty identical copies, and nothing structurally preventing two of them disagreeing.
+
+So the manifest gets exactly one home — **an anchor `ObjectRun`**, which is a single node by
+construction and already carries a free-form `state`. The prose runs carry only the grouping key:
+
+```swift
+// on every text run of the slide — grouping only
+attrs.entityType   = "slide"
+attrs.entityPayload = { "slideID": "s-3" }
+
+// once, on the anchor ObjectRun
+state = SlideManifest(...)
 ```
 
 ```swift
 // Layer 1 — shared, app-agnostic, lives beside Document451 in Common/Models/
 struct SlideManifest: Codable, Equatable {
-    var slideID: String       // groups the runs that make up one slide
-    var graphic: GraphicRef?  // what is on screen; nil = text-only slide
+    var slideID: String   // ties the anchor to its prose
     var title: String?
-    var ordinal: Int?         // presentation-order override; nil = document order
-    var include: Bool         // the author's decision, and the only thing the deck really needs
-    var build: Bool           // same base, one more layer (jtgs `MAP+`)
-    var boundBy: Origin?      // .author | .accepted — see §5
-}
-
-enum GraphicRef: Codable, Equatable {
-    case object(String)   // an ObjectRun inside the span — equation, chart, graph, image
-    case asset(String)    // a named asset not yet drawn — jtgs `jordan_rift`
+    var ordinal: Int?     // presentation-order override; nil = document order
+    var include: Bool     // the author's decision, and the only thing the deck really needs
+    var build: Bool       // same base, one more layer (jtgs `MAP+`)
+    var boundBy: Origin?  // .author | .accepted — see §5
 }
 ```
 
-### Why `slideID` is load-bearing
+A bare `{"slideID": "s-3"}` still repeats per run, but an id cannot *disagree* in any meaningful
+way: it either matches the anchor or it starts a different slide.
 
-`Attributes` hangs off a `TextRun`, and runs live inside a `Block`. A slide covering three
-paragraphs is three blocks and at least three runs. Without a shared id there is no way to tell
-*one slide spanning two paragraphs* from *two adjacent slides* — the runs look identical either
-way. Consecutive runs sharing a `slideID` are one slide; a change of id starts the next.
+**`GraphicRef` is gone, and that is the real prize.** The anchor *is* the graphic — its `kind`,
+its `assetRef`, its own `state` already say what to draw. A reference type existed only to point at
+a graphic from somewhere else, and there is no somewhere else any more.
+
+### Every slide has an anchor, including the ones with nothing to draw
+
+A text-only slide — a section title, or jtgs's `[SPEAKER]` — has no figure. Rather than making the
+manifest homeless and falling back to duplication, such a slide still gets an anchor: an
+`ObjectRun` that renders nothing. One shape, always, and the presence of an anchor is what makes
+something a slide at all.
+
+### Anchor and prose are linked by id, not by containment
+
+The anchor does not have to sit inside the span. A figure on page three discussed on page four is
+one slide, joined by `slideID`. Containment would have been simpler and would have forbidden the
+most ordinary thing in a paper.
 
 ---
 
@@ -92,17 +131,25 @@ they were counted rather than remembered.
 This is the argument that makes spans necessary rather than merely tidier. Forced alignment still
 consumes offsets — it just stops being the thing that stores them.
 
-### What changes in the jtgs document
+### What changes in the jtgs document — less than expected
+
+jtgs already built the anchor pattern without calling it that. Every cue is an `ObjectRun` sitting
+immediately before the narration it governs, carrying its own `state`. That *is* the anchor, and
+`[SPEAKER]` — a cue with no asset, nothing drawn, the talking head left on screen — is already the
+anchor-with-nothing-to-draw case. The design above was arrived at from the paper side and landed on
+what the script side had done by hand, which is the strongest evidence available that it is right.
 
 | today | under this design |
 |---|---|
-| `ObjectRun(kind: .custom, state: {role: "cue", …})` | a span over the narration, `entityType: "slide"` |
-| `state.cue = "map"` | `graphic: .asset("jordan_rift")`, kind carried by the asset |
-| blocks tagged `jtgs.slide` | unchanged — these are the *graphic's* on-screen text, for the self-drawing kinds, and they stay editable blocks |
-| untagged paragraphs = narration | unchanged — narration is the speaker's text and the slide's span |
+| `ObjectRun(kind: .custom, state: {role: "cue", …})` | unchanged in shape — it *is* the anchor; `state` becomes a `SlideManifest` |
+| `state.cue = "map"`, `assetRef = "jordan_rift"` | unchanged — the anchor's own kind and `assetRef` say what to draw |
+| `[SPEAKER]` — a cue with no asset | the anchor that renders nothing |
+| narration in untagged paragraphs | gains `entityType: "slide"` + `{"slideID": …}`, binding it to its anchor |
+| blocks tagged `jtgs.slide` | unchanged — these are the *graphic's* on-screen text for the self-drawing kinds, and they stay editable blocks |
 | `wordStart` / `wordEnd` stored | derived at export |
 
-The `jtgs.*` prefix goes away with the promotion: this stops being one app's private vocabulary.
+So the migration is: keep the objects, retag the narration, stop storing offsets. The `jtgs.*`
+prefix goes away with the promotion — this stops being one app's private vocabulary.
 
 > **Naming.** `cue` is wrong for this object and right for two neighbours. A cue is a *point* — a
 > trigger. This thing is an *interval*, a stretch of screen. Keep `cue` for the marker in the
@@ -154,16 +201,23 @@ it never goes stale because accepting is a one-time act, and it should stay advi
 1. **Typing at a span boundary.** `NSAttributedString` inherits attributes from the preceding run,
    so text typed at the end of a slide joins that slide. Probably right. Typing at the *start* is
    the ambiguous one, and there is no default that is correct for both.
-2. **`EntityKind` is in the wrong module now.** It lives in `thesis/RichAttributes.swift` while
-   `RichDoc` has moved to `Common/Models/`. If slides are a property of every 451 document — and
-   that is the premise of this note — `EntityKind` has to move to `Common/` alongside it, or
-   Signator and jtgs can read the attribute and not name it.
+2. ~~**`EntityKind` is in the wrong module.**~~ **Done.** It now lives in
+   `Common/Models/EntityKind.swift` with `case slide`, beside the schema that carries it. The
+   `NSAttributedString.Key`s and the codec stayed in thesis — naming a tag is shared, carrying one
+   through an editor is not. `indexEntityType` became Optional: `.slide` maps to no
+   `IndexEntityType`, because how a document presents itself is not something anyone searches for.
 3. **Order overrides vs. document order.** `ordinal` is proposed as an override, but an override
    that is set on every slide *is* a manifest, with all the drift a manifest brings. Possibly it
    should not exist and reordering should mean moving the prose.
-4. **Text-only slides.** `graphic: nil` allows a section-heading slide. Whether that is a feature or
-   a way to accidentally turn a whole paper into a deck is untested.
-5. **Where do these notes live?** This file is in `thesis/Documentation/` by precedent, describing
+4. ~~**Text-only slides.**~~ **Resolved by the anchor.** A slide with nothing to draw still has an
+   anchor `ObjectRun`; there is no `graphic: nil` special case and no second storage shape. What
+   remains open is narrower: whether the *authoring* side should offer a text-only slide at all, or
+   whether every slide should have to earn its place with a figure.
+5. **Orphans and widows.** An anchor whose `slideID` matches no prose, or prose whose anchor was
+   deleted. Linking by id rather than containment is what buys the figure-on-another-page case, and
+   this is what it costs. The deck should probably render an anchor with no prose (a figure is
+   still a slide) and ignore prose with no anchor, but neither is decided.
+6. **Where do these notes live?** This file is in `thesis/Documentation/` by precedent, describing
    something that is now mostly `Common/`. Both this and its companion probably belong beside the
    code they describe.
 
