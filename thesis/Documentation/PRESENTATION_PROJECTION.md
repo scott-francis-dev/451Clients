@@ -198,9 +198,28 @@ it never goes stale because accepting is a one-time act, and it should stay advi
 
 ## 6. Open questions
 
-1. **Typing at a span boundary.** `NSAttributedString` inherits attributes from the preceding run,
-   so text typed at the end of a slide joins that slide. Probably right. Typing at the *start* is
-   the ambiguous one, and there is no default that is correct for both.
+1. **What happens to text typed at the edge of a slide.** Not a question about how a slide is
+   stored — a slide spanning three paragraphs tags all three runs, that is settled. This is about
+   *editing*: when the caret sits exactly on the boundary and the author types, does the new text
+   land inside the slide or outside it?
+
+   ```
+   ┌── slide s-3 ────────────────────────────────┐
+   │ The Jordan rift runs the length of it.      │▌← type here: inside s-3, or after it?
+   └─────────────────────────────────────────────┘
+   ```
+
+   An editor takes typing attributes from the character *before* the caret, so by default the new
+   text joins the slide. Usually right — you are continuing the thought. But the same rule means
+   text typed at the junction between two adjacent slides joins the *first* one, and text typed
+   just after a slide ends joins the slide rather than becoming the ordinary prose that follows it.
+   A slide can quietly grow every time someone edits near its end.
+
+   No default is correct in all three positions, so this is a UI problem rather than a schema one:
+   the span probably has to be *visible* while editing, and there probably has to be an explicit
+   way to say "the slide ends here." Worth noting the blast radius is small by design — the prose
+   carries only a `slideID`, so a mis-extended span means a paragraph joined the wrong slide, not a
+   damaged manifest.
 2. ~~**`EntityKind` is in the wrong module.**~~ **Done.** It now lives in
    `Common/Models/EntityKind.swift` with `case slide`, beside the schema that carries it. The
    `NSAttributedString.Key`s and the codec stayed in thesis — naming a tag is shared, carrying one
@@ -217,9 +236,11 @@ it never goes stale because accepting is a one-time act, and it should stay advi
    deleted. Linking by id rather than containment is what buys the figure-on-another-page case, and
    this is what it costs. The deck should probably render an anchor with no prose (a figure is
    still a slide) and ignore prose with no anchor, but neither is decided.
-6. **Where do these notes live?** This file is in `thesis/Documentation/` by precedent, describing
-   something that is now mostly `Common/`. Both this and its companion probably belong beside the
-   code they describe.
+6. ~~**Where do these notes live?**~~ **Agreed: `Common/Documentation/`, not yet done.** This file
+   and `VARIABLE_OBJECT_KIND.md` both describe the shared format and both sit in
+   `thesis/Documentation/` by precedent. They move when something else is touching these paths
+   anyway — moving docs on their own churns history for no build benefit. Recorded so it is not
+   re-argued.
 
 ---
 
