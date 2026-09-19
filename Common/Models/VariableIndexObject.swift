@@ -18,9 +18,10 @@ import Foundation
 /// The pinned, shared vocabulary for S451's polymorphic object index (index 3).
 ///
 /// This resolves the open "vocabulary reconciliation" item: the **server's** `entity_type` is the
-/// one vocabulary. Client-side authoring kinds (thesis's `EntityKind`: concept | location |
-/// variable) are an editor concern and map onto this at ingest — they are not a second vocabulary
-/// on the wire.
+/// one vocabulary. Client-side authoring kinds (`EntityKind`: concept | location | variable |
+/// slide) are a document concern and map onto this at ingest — they are not a second vocabulary on
+/// the wire. Not every authoring kind reaches the wire: `.slide` maps to nothing, because how a
+/// document presents itself is not something anyone searches for.
 public enum IndexEntityType: String, Codable, Equatable, Hashable, Sendable, CaseIterable {
     case document
     case concept

@@ -568,8 +568,12 @@ public struct Attributes: Codable, Equatable {
     public var link: String?
 
     // Entity tagging (Layer-2 thesis carrier). A range typed as concept/location/variable.
-    public var entityType: String?        // raw EntityKind: "concept" | "location" | "variable"
-    public var entityPayload: JSONValue?  // qid for a concept, VariableManifest for a variable
+    // Raw `EntityKind` (Common/Models/EntityKind.swift): "concept" | "location" | "variable" |
+    // "slide". Kept as a String, not the enum, so a kind this build does not know survives.
+    public var entityType: String?
+    // Payload for the tagged span: a qid for a concept, a `VariableManifest` for a variable,
+    // a `SlideManifest` for a slide.
+    public var entityPayload: JSONValue?
 
     /// Character formatting written by a newer client, preserved verbatim.
     public var extra: [String: JSONValue]

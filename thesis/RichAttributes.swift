@@ -26,7 +26,7 @@ extension NSAttributedString.Key {
     /// Indicates highlight color stored as hex string.
     static let highlightColor = NSAttributedString.Key("app.highlightColor")
 
-    /// Semantic kind of a tagged text range: "concept" | "location" | "variable" (see `EntityKind`).
+    /// Semantic kind of a tagged text range — see `EntityKind` in `Common/Models/`.
     /// Layer-2 thesis carrier for the shared entity model. Stored as a String for bridge safety.
     static let entityType = NSAttributedString.Key("app.entityType")
     /// Structured payload for the tagged range, stored as a JSON string: a qid for a concept,
@@ -34,14 +34,9 @@ extension NSAttributedString.Key {
     static let entityPayload = NSAttributedString.Key("app.entityPayload")
 }
 
-/// The semantic kind of a typed text range — the thesis carrier's vocabulary for the shared
-/// entity model. Persisted as the raw string in `TextRun.attrs.entityType`, so unknown future
-/// kinds decode as a plain string rather than failing. See VARIABLE_OBJECT_KIND.md.
-public enum EntityKind: String, Codable, CaseIterable {
-    case concept
-    case location
-    case variable
-}
+// `EntityKind` now lives in `Common/Models/EntityKind.swift`. It is the vocabulary for a tagged
+// span of any 451 document, not a thesis authoring detail — `.slide` made that plain. The two
+// keys above are the thesis carrier and stay here.
 
 /// Codable representation of attribute values.
 /// Supports booleans and strings (e.g. hex colors).

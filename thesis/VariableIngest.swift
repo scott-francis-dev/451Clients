@@ -32,10 +32,15 @@ extension EntityKind {
     /// (index 2 keys them identically) — until the server grows a distinct kind for it.
     /// Only `.variable` is actually emitted today; concept/location ingest is step 4's sibling,
     /// not yet built.
-    var indexEntityType: IndexEntityType {
+    ///
+    /// `nil` means the kind is not an index-3 entity at all. `.slide` is the first of those: it
+    /// describes how a document presents itself, not something anyone searches for. Optional
+    /// rather than a fabricated case, so a future kind that *is* indexable has to say so.
+    var indexEntityType: IndexEntityType? {
         switch self {
         case .variable: return .variable
         case .concept, .location: return .concept
+        case .slide: return nil
         }
     }
 }
