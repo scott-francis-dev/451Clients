@@ -115,6 +115,35 @@ The anchor does not have to sit inside the span. A figure on page three discusse
 one slide, joined by `slideID`. Containment would have been simpler and would have forbidden the
 most ordinary thing in a paper.
 
+### Seeing the span: the boundary pin
+
+A span you cannot see is a span you edit by accident, which is what made "what happens when you
+type at the edge" a real problem rather than a pedantic one. The answer is to stop hiding it: a
+small **pin** marks each edge of a slide's prose, the way a map pin marks a place.
+
+**Two pins, not one.** The tempting economy is to treat the figure as the start marker and only pin
+the end. It does not hold — the anchor links by id, so the figure may not be adjacent to the prose
+at all, and a slide with nothing to draw has no visible figure to start from. The span's two edges
+are genuinely independent of where the anchor sits, so both get pinned.
+
+**A pin is a decoration, not a character.** This is the part to get right. The pin is *rendered
+from* the attribute, not stored in the text:
+
+- nothing is added to the document, so word counts, export and hashing are untouched
+- it cannot be deleted by a stray backspace, which would otherwise leave a span with one edge
+- it needs no round-trip through `RichTextCodec`, because there is nothing to round-trip
+
+Dragging a pin is therefore not moving an object — it is **re-applying the attribute over a
+different range**. The document changes; the pin was never in it. Mechanically: hit-test the pin in
+an overlay above the text view, map the drag point back to a character index, re-tag.
+
+Note the asymmetry with the anchor, which *is* a real node in the document. Anchor: stored. Pins:
+drawn. Easy to conflate, and expensive to conflate.
+
+**Phasing.** Drawing the pins is what removes the surprise, and it is worth having on its own
+before dragging exists: an author who can see where a slide ends will not absorb the next paragraph
+into it by accident. Dragging is the refinement, not the fix.
+
 ---
 
 ## 3. The consequence for jtgs: word offsets stop being truth
@@ -215,11 +244,11 @@ it never goes stale because accepting is a one-time act, and it should stay advi
    just after a slide ends joins the slide rather than becoming the ordinary prose that follows it.
    A slide can quietly grow every time someone edits near its end.
 
-   No default is correct in all three positions, so this is a UI problem rather than a schema one:
-   the span probably has to be *visible* while editing, and there probably has to be an explicit
-   way to say "the slide ends here." Worth noting the blast radius is small by design — the prose
-   carries only a `slideID`, so a mis-extended span means a paragraph joined the wrong slide, not a
-   damaged manifest.
+   No default is correct in all three positions. **Resolved as a UI problem** — see "Seeing the
+   span: the boundary pin" in §2. The span becomes visible, so the author can see what they are
+   extending; the boundary becomes draggable, so they can fix it directly rather than hunting for
+   an invisible edge. What remains open is narrower and listed below as (7): what dragging a pin is
+   allowed to do.
 2. ~~**`EntityKind` is in the wrong module.**~~ **Done.** It now lives in
    `Common/Models/EntityKind.swift` with `case slide`, beside the schema that carries it. The
    `NSAttributedString.Key`s and the codec stayed in thesis — naming a tag is shared, carrying one
@@ -241,6 +270,17 @@ it never goes stale because accepting is a one-time act, and it should stay advi
    `thesis/Documentation/` by precedent. They move when something else is touching these paths
    anyway — moving docs on their own churns history for no build benefit. Recorded so it is not
    re-argued.
+7. **What a dragged pin is allowed to do.** Dragging re-applies the attribute over a new range, so
+   the question is what ranges are legal. Past its opposite pin (inverting the span)? Across
+   another slide's prose — does that steal the paragraphs, or refuse? Onto a paragraph already
+   tagged for a different slide? The permissive reading is that slides may overlap and the deck
+   shows a paragraph twice; the strict one is that a paragraph belongs to at most one slide and a
+   drag that would violate that stops at the obstacle. Strict is easier to explain and easier to
+   undo, and is the default unless the paper case argues otherwise.
+8. **What the pin looks like in a right-to-left or wrapped line.** A boundary lands between two
+   characters, but a rendered pin needs a point. At a line wrap the same boundary has two plausible
+   positions — end of one line, start of the next — and the choice is not cosmetic when the author
+   is trying to drag it.
 
 ---
 
