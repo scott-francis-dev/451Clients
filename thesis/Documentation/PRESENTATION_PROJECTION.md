@@ -227,11 +227,21 @@ per-document *bag* of concepts, not a positioned sequence, and a bag cannot tell
 changed. Boundary detection needs the position filled in, or it needs to run entirely off the
 document-side spans.
 
-> **Terminology check.** This was described as "the Wikidata 4xx info". Nothing called `4xx` exists
-> in either repo — the only match is HTTP status codes in `routes.swift`. The machinery above is
-> what was found by following "Wikidata", "concept" and "authorship divergence", and it may be the
-> same thing under a different name. If `4xx` is a specific field or index, this section is
-> describing the right idea against possibly the wrong substrate and should be corrected.
+**Correction: "drift" is too coarse.** The concepts also stop matching when the writer merely goes
+*deeper*, and descending into detail is the one place a page must not break. The signal is
+specifically the **sawtooth reset** — coming back up the `P279` hierarchy and descending into a
+different sub-branch — which is an argument finishing rather than an argument developing.
+
+That distinction, along with why lateral divergence is a *different* signal serving a different
+purpose, is written up in `Common/Documentation/CONCEPT_TOPOLOGY.md`. It also records the free
+validation this gives: the expected number of resets is a genre fingerprint (twenty to forty in a
+legal brief, about four in an academic paper), so detecting forty boundaries in a paper indicts the
+detector rather than the paper.
+
+**And a consequence worth having here.** Depth measures the complexity level the prose is operating
+at, which makes it a *presentation control*: the same document renders at level ≤ 4 for an overview
+talk and level 6 for a seminar, with no extra authoring. The deck gets its hierarchy from the
+number that already drives the page break.
 
 ### The cost of moving a page break, and where it lands
 
