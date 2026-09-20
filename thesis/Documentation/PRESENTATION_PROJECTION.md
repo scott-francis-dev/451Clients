@@ -144,6 +144,72 @@ drawn. Easy to conflate, and expensive to conflate.
 before dragging exists: an author who can see where a slide ends will not absorb the next paragraph
 into it by accident. Dragging is the refinement, not the fix.
 
+### The other boundary: what ends a page
+
+Nothing does. Checked: a `Page` is only ever constructed by an explicit add-a-page action
+(`DraftEditorView`, `DraftsStore`), titled `"Page \(count + 1)"`. No rule ends one, because no rule
+was ever written.
+
+That absence is an opportunity, because the page thesis wants is not the page a word processor
+means. A word-processor page ends after twenty-eight lines — a *physical* measure, an artifact of
+paper. The page here is **semantic: the amount of material in which one topic can be explored**,
+decided by the author. It is what people already do by hand when an introduction runs a third of a
+page and they break anyway, because the thought is finished and the next one is different.
+
+So the two boundaries are the same kind of object at two scales:
+
+```
+┌─ page ─ "The geography matters" ─────────────────────────┐
+│  ┌─ slide ── the rift map ──────────────────────────┐    │
+│  │  prose bound to that figure                      │    │
+│  └──────────────────────────────────────────────────┘    │
+│  ┌─ slide ── the trade routes ──────────────────────┐    │
+│  │  prose bound to that one                         │    │
+│  └──────────────────────────────────────────────────┘    │
+└──────────────────────────────────────────────────────────┘
+```
+
+**Invariant: at least one slide per page, often more.** A page that presents as nothing is a page
+the deck skips, which means the document and its presentation have quietly diverged — the thing
+this whole design exists to prevent. A page with no figure still satisfies it: its slide is an
+anchor with nothing to draw, which is already a case we have.
+
+### Suggested, then owned
+
+Both boundaries want the same treatment, and it is the treatment already proposed for the
+authoring prompt in §4: the system offers, the author decides, and after that the author's decision
+stands.
+
+| state | stored? | recomputed? |
+|---|---|---|
+| **provisional** — the system's guess at where a topic or a slide ends | no, drawn only | freely, as the text changes |
+| **committed** — the author accepted it, or moved it | yes | never |
+
+This falls out of the pin-is-a-decoration rule rather than being a second mechanism: a provisional
+boundary is *only* a decoration, and committing one is what writes something to the document.
+
+The constraint that matters: a committed boundary must never move on its own. A document whose
+structure reflows semantically while you type is unusable, and worse, unreviewable — you cannot
+sign something that rearranges itself.
+
+### The cost of moving a page break, and where it lands
+
+Slide boundaries are cheap to move because the prose carries only a `slideID`; re-tagging a range
+rewrites a handful of attributes.
+
+Page breaks are not, as things stand. `Document451.pages` is a **hard partition** — each page is
+its own object with its own `richTextJSON` — so moving a break means moving text between two
+stored objects rather than moving a marker. The partition is not gratuitous: it is what lets a
+reader stream one part at a time, which is why `ChunkLoader` exists.
+
+The likely resolution, not decided: **author in a flow with marks, store partitioned at those
+marks.** Editing moves a marker; saving cuts at it. That keeps both properties instead of trading
+one for the other, at the cost of the two forms having to agree — which is exactly the kind of
+disagreement `RichTextCodecRoundTripTests` was written to catch, so at least the pattern for
+keeping it honest exists.
+
+See `Common/Documentation/OBJECT_STORAGE.md` for the spine and package side of this.
+
 ---
 
 ## 3. The consequence for jtgs: word offsets stop being truth
@@ -281,6 +347,19 @@ it never goes stale because accepting is a one-time act, and it should stay advi
    characters, but a rendered pin needs a point. At a line wrap the same boundary has two plausible
    positions — end of one line, start of the next — and the choice is not cosmetic when the author
    is trying to drag it.
+9. **Flow-with-marks vs. the stored partition.** Movable page breaks want a flow; streaming wants a
+   partition. Authoring in a flow and cutting at the marks on save keeps both, but makes two
+   representations that have to agree — and a disagreement between an editor form and a stored form
+   is precisely the bug class that added a blank line per open for who knows how long.
+10. **What "an intelligent amount" is.** Both boundaries are meant to be *suggested* before the
+    author moves them, but nothing says on what basis. Topic shift is the honest answer and the
+    expensive one; paragraph count is cheap and wrong. Worth noting a bad suggestion is cheap here
+    in a way it usually is not — provisional boundaries are drawn, not stored, so a wrong guess
+    costs a glance rather than a corrupted document.
+11. **Whether a slide may cross a page break.** The invariant says a page contains at least one
+    slide, which implies containment; nothing yet forbids a span running past the break. Either
+    slides are clipped to pages, or the break is disallowed mid-slide, or a slide genuinely spans
+    and the deck has to decide which page it belongs to.
 
 ---
 
