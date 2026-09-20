@@ -192,6 +192,47 @@ The constraint that matters: a committed boundary must never move on its own. A 
 structure reflows semantically while you type is unusable, and worse, unreviewable — you cannot
 sign something that rearranges itself.
 
+### What the suggestion is made of — concept drift
+
+A page ends where the topic changes, so the signal is the concept vector already being extracted
+for other purposes. **A boundary is where the concepts stop matching.** Nothing new has to be
+invented or trained; this is the same evidence already used for finding similar content and for
+measuring divergence in authorship, asked a different question.
+
+The comparison function is written and on-device:
+
+```swift
+// thesis/ConceptProfile.swift — already used for search re-ranking
+public func affinity(for concepts: [String]) -> Double
+```
+
+Slide a window through the text, score each window's concepts against the preceding one, and the
+troughs are the candidate boundaries. One mechanism serving three purposes rather than a fourth
+subsystem, and — importantly — it fails cheaply: a provisional boundary is *drawn, not stored*, so
+a bad guess costs a glance rather than a corrupted document.
+
+**Where the concepts come from matters, and the two sources are not interchangeable:**
+
+- **In the document** — `EntityKind.concept` spans, each carrying a qid. Already positional, local,
+  no round trip, and they move with edits. This is the right source for live suggestion while
+  someone is writing.
+- **On the server** — `DocumentConcept` (`document_id`, `qid`, `concept_label`, `confidence`,
+  `location`, `concept_type`) plus `citation_edges`, whose primary key already includes
+  `citing_page`. The right source for anything cross-document.
+
+⚠️ **The positional half is declared but not populated.** `DocumentConcept` has a `location` field
+and `citation_edges` has `citing_page`, but the only construction site writes nothing but
+`document_id` and `concept_label` — no qid, no location, no confidence. So today the server holds a
+per-document *bag* of concepts, not a positioned sequence, and a bag cannot tell you where a topic
+changed. Boundary detection needs the position filled in, or it needs to run entirely off the
+document-side spans.
+
+> **Terminology check.** This was described as "the Wikidata 4xx info". Nothing called `4xx` exists
+> in either repo — the only match is HTTP status codes in `routes.swift`. The machinery above is
+> what was found by following "Wikidata", "concept" and "authorship divergence", and it may be the
+> same thing under a different name. If `4xx` is a specific field or index, this section is
+> describing the right idea against possibly the wrong substrate and should be corrected.
+
 ### The cost of moving a page break, and where it lands
 
 Slide boundaries are cheap to move because the prose carries only a `slideID`; re-tagging a range
@@ -351,15 +392,25 @@ it never goes stale because accepting is a one-time act, and it should stay advi
    partition. Authoring in a flow and cutting at the marks on save keeps both, but makes two
    representations that have to agree — and a disagreement between an editor form and a stored form
    is precisely the bug class that added a blank line per open for who knows how long.
-10. **What "an intelligent amount" is.** Both boundaries are meant to be *suggested* before the
-    author moves them, but nothing says on what basis. Topic shift is the honest answer and the
-    expensive one; paragraph count is cheap and wrong. Worth noting a bad suggestion is cheap here
-    in a way it usually is not — provisional boundaries are drawn, not stored, so a wrong guess
-    costs a glance rather than a corrupted document.
-11. **Whether a slide may cross a page break.** The invariant says a page contains at least one
-    slide, which implies containment; nothing yet forbids a span running past the break. Either
-    slides are clipped to pages, or the break is disallowed mid-slide, or a slide genuinely spans
-    and the deck has to decide which page it belongs to.
+10. ~~**What "an intelligent amount" is.**~~ **Decided: concept drift.** A boundary is where the
+    concepts stop matching, scored with the affinity function already used for search re-ranking —
+    the same evidence already serving similar-content and authorship-divergence, asked a different
+    question. See "What the suggestion is made of" in §2. What remains open is the *positional*
+    half: the server's concept records have a `location` field and `citation_edges` has
+    `citing_page`, and neither is populated today.
+11. ~~**Whether a slide may cross a page break.**~~ **Decided: it may not.** A slide is prose bound
+    to a figure, so a break inside one would separate a figure from its own discussion — the one
+    thing pagination should never do.
+
+    The consequence is stronger than the rule and is worth stating: **a page break can only land on
+    a slide boundary.** Pages are therefore unions of consecutive slides, which is also what makes
+    the ≥1-slide invariant hold automatically rather than by checking. The two mechanisms collapse
+    into one — choosing a page break is choosing *which* slide boundaries are also page boundaries.
+
+    Still open underneath it: prose belonging to no slide at all. If pages are unions of slides,
+    untagged prose has no home. Most likely it attaches to the slide it follows for pagination
+    purposes without becoming part of that slide's deck content, but that is a third relationship
+    between prose and slide and deserves more thought than a parenthesis.
 
 ---
 
