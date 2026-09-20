@@ -105,10 +105,6 @@ gives the deck its hierarchy — see `PRESENTATION_PROJECTION.md`.
 reading in this note needs at least qid and position, so the substrate is a per-document *bag* of
 labels today, and a bag cannot show a walk.
 
-⚠️ **Meilisearch is still wired in** (`ServiceContainer` still returns it as the active search
-service) alongside the FTS5 tables. Whichever is authoritative, both being present means it is not
-obvious from the code which one a query actually hits.
-
 **On the client** (`Common/`, `thesis/`):
 
 - `ConceptProfile` — affinity scoring, on-device, deliberately inert. Nothing populates it.

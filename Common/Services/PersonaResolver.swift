@@ -410,7 +410,7 @@ extension PersonaResolver {
         struct PersonaSearchResponse: Decodable { let hits: [PersonaResolvedProfile] }
         struct PersonaSearchWrapper: Decodable { let results: [PersonaResolvedProfile] }
         
-        // Try primary format first (Meilisearch format with hits array)
+        // Try primary format first (the server's hits-array envelope)
         do {
             let primary = try decoder.decode(PersonaSearchResponse.self, from: data)
             debugLog("SearchWithParams ✅ decoded hits count=\(primary.hits.count)")
@@ -503,7 +503,7 @@ extension PersonaResolver {
         return []
     }
 
-    // Exact DID lookup through Meilisearch purpose key
+    // Exact DID lookup through the persona index's purpose key
     func searchExact(did: String, publicOnly: Bool? = nil) async throws -> [PersonaResolvedProfile] {
         debugLog("searchExact did=\(did) publicOnly=\(String(describing: publicOnly))")
         guard let base = URL(string: baseURLString) else { throw URLError(.badURL) }
@@ -521,11 +521,11 @@ extension PersonaResolver {
         }
         guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else { return [] }
         let decoder = JSONDecoder()
-        struct MeiliHits<T: Decodable>: Decodable { let hits: [T]? }
-        if let meili = try? decoder.decode(MeiliHits<PersonaResolvedProfile>.self, from: data) {
-            let count = meili.hits?.count ?? 0
+        struct HitsEnvelope<T: Decodable>: Decodable { let hits: [T]? }
+        if let envelope = try? decoder.decode(HitsEnvelope<PersonaResolvedProfile>.self, from: data) {
+            let count = envelope.hits?.count ?? 0
             debugLog("searchExact decoded hits count=\(count)")
-            return meili.hits ?? []
+            return envelope.hits ?? []
         }
         debugLog("searchExact decode fallback: returning empty results")
         return []
@@ -547,11 +547,11 @@ extension PersonaResolver {
         }
         guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else { return [] }
         let decoder = JSONDecoder()
-        struct MeiliHits<T: Decodable>: Decodable { let hits: [T]? }
-        if let meili = try? decoder.decode(MeiliHits<PersonaResolvedProfile>.self, from: data) {
-            let count = meili.hits?.count ?? 0
+        struct HitsEnvelope<T: Decodable>: Decodable { let hits: [T]? }
+        if let envelope = try? decoder.decode(HitsEnvelope<PersonaResolvedProfile>.self, from: data) {
+            let count = envelope.hits?.count ?? 0
             debugLog("searchDirect decoded hits count=\(count)")
-            return meili.hits ?? []
+            return envelope.hits ?? []
         }
         debugLog("searchDirect decode fallback: returning empty results")
         return []

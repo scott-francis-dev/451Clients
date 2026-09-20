@@ -1879,7 +1879,7 @@ struct PersonaCreationView: View {
                 // SERVER-SIDE INDEXING VERIFICATION
                 // ═══════════════════════════════════════════════════════════════════
                 // If we got here, the server has ALREADY verified:
-                // 1. Meilisearch indexing succeeded (server retried 2-3 times)
+                // 1. Search indexing succeeded (server retried 2-3 times)
                 // 2. S3 storage uploaded successfully (or returned failure)
                 // 3. Blockchain block created
                 //
@@ -2875,7 +2875,7 @@ struct PersonaCreationView: View {
         // CRITICAL FIX: Use exact DID matching via filter, not natural language search
         // ═══════════════════════════════════════════════════════════════════
         // Problem: Natural language search tokenizes DIDs and returns irrelevant results
-        // Solution: Use Meilisearch filter for exact DID matching
+        // Solution: Use an index filter for exact DID matching
         //
         // Before: ?q=did:451:abc123 → matches "Daft Punk", "Crafty Nut" (fuzzy/token match)
         // After:  ?filter=dID="did:451:abc123" → exact match only
@@ -2892,7 +2892,7 @@ struct PersonaCreationView: View {
         let urlString: String
         if isDIDQuery {
             // Use filter for exact DID matching
-            // Meilisearch filter syntax: dID="did:451:abc123"
+            // Filter syntax: dID="did:451:abc123"
             // Note: No spaces around = and no escaping needed in the filter string itself
             let filterString = "dID=\"\(query)\""
             
