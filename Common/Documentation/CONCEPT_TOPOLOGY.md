@@ -107,11 +107,38 @@ labels today, and a bag cannot show a walk.
 
 **On the client** (`Common/`, `thesis/`):
 
-- `ConceptProfile` — affinity scoring, on-device, deliberately inert. Nothing populates it.
-- `EntityKind.concept` spans — positional concepts *in the document*, which is the right source for
-  anything that has to react while the author types: local, no round trip, and they move with edits.
-- **No Tier-1 on-device Wikidata store.** Nothing in either client directory holds scalar Wikidata
-  properties for offline answering; that is design, not code.
+| | |
+|---|---|
+| `ConceptStore` (`Common/Services/`) | protocol: surface form → candidates, ancestry, depth, LCA, distance |
+| `InMemoryConceptStore` | conformance over a `ConceptPack`; builds the closure at load |
+| `ConceptTagger` (`Common/Services/`) | longest-match n-gram walk over prose → `[ConceptMatch]` |
+| `Concept`, `ConceptMatch`, `ScoredConcept` (`Common/Models/`) | the vocabulary |
+| `ConceptProfile` | affinity scoring, deliberately inert. Nothing populates it |
+| `EntityKind.concept` spans | positional concepts *in the document* — local, no round trip, and they move with edits |
+
+The store is on-device because the tagger asks a question per n-gram, several per word: a round
+trip per n-gram is not a slow version of this feature, it is a different one. The server's tables
+stay authoritative for anything cross-document.
+
+`InMemoryConceptStore` is sized for a curated subset — roughly 20k concepts is comfortable on a
+phone, 200k is not, and at that point the protocol exists so a SQLite-backed conformance replaces
+it without reaching any caller. Holding Wikidata on a device was never the plan.
+
+**The tagger does not disambiguate by fit to the document**, and this is load-bearing rather than
+unfinished: preferring the reading whose ancestry matches the established threads is the divergence
+test with its sign flipped, so a tagger that did it would erase divergence by construction. An
+ambiguous form keeps every claimant and is marked `isAmbiguous`; deciding is a caller's job, and a
+caller measuring divergence should treat an ambiguous span as *no evidence* rather than take the
+best guess.
+
+⚠️ **There is no pack.** The store is real and tested against a hand-built twelve-concept
+hierarchy; nothing builds a `ConceptPack` from Wikidata, and nothing ships one. That is the next
+piece of work and it is a data-pipeline job, not a client one — the shape of the pack (labels,
+aliases, and `P279` parent edges; *not* the closure, which is derivable) is what a builder has to
+emit.
+
+⚠️ **Nothing calls the tagger yet.** It takes a string and returns matches; what decides *which*
+string, and when, is the watcher problem below.
 
 ⚠️ **The watcher that exists is not the watcher described.** `TextMonitoringService` fires when the
 last non-whitespace character is a period and hands the delegate the last four *sentences*. The
@@ -121,6 +148,10 @@ existing one feeds `AIOrchestrator`, so it cannot simply be repointed.
 
 ## Open questions
 
+0. **What builds the pack.** Which slice of Wikidata, pulled how, refreshed when — and whether the
+   device gets one pack or a per-discipline set. A pack's depths are relative to its own frontier,
+   because a root is a concept with no parents *in that pack*, so this choice reaches all the way
+   into the depth reading.
 1. **Where the reset threshold sits.** How far up counts as a reset rather than a step back, and
    whether it is absolute (to level ≤ 3) or relative (up by ≥ 2 from the local maximum).
 2. **Whether depth is comparable across branches.** Wikidata's hierarchy is not uniformly deep, so
