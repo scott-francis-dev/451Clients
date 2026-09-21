@@ -18,3 +18,8 @@ xcuserdata/
 
 # Archives / blobs
 *.zip
+
+# The Wikidata concept pack: 63 MB, fully derived, and rebuilt whenever Wikidata refreshes.
+# In git it would add a new 63 MB blob to history on every rebuild, permanently. Fetch it with
+# Scripts/fetch-concept-pack.sh; a build without it simply has concept tagging off.
+Common/Resources/ConceptPack/*.sqlite

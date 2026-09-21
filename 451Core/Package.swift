@@ -26,7 +26,10 @@ let package = Package(
             dependencies: [],
             path: "Sources/Core451",
             resources: [
-                .process("Resources/Onboarding")
+                .process("Resources/Onboarding"),
+                // .copy, not .process: a SQLite file must land byte-identical, and .process
+                // reserves the right to transform anything it thinks it recognises.
+                .copy("Resources/ConceptPack")
             ],
             swiftSettings: [
                 .swiftLanguageMode(.v5)

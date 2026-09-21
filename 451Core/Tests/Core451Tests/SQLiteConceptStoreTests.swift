@@ -167,3 +167,70 @@ final class SQLiteConceptStoreTests: XCTestCase {
         XCTAssertEqual(first["Q1"], 4)
     }
 }
+
+/// Against the real pack, when this build carries one. Skipped rather than failed otherwise —
+/// shipping without the pack is a legitimate configuration, and a test that fails on it would
+/// make "concept tagging off" indistinguishable from "concept tagging broken".
+final class BundledConceptPackTests: XCTestCase {
+
+    private func requirePack() throws -> SQLiteConceptStore {
+        try XCTSkipIf(SQLiteConceptStore.bundledPackURL() == nil, "no concept pack in this build")
+        return try XCTUnwrap(SQLiteConceptStore.bundled())
+    }
+
+    func testThePackOpensAndSaysWhatItIs() throws {
+        let meta = try requirePack().metadata()
+        XCTAssertEqual(meta["schema_version"], "1")
+        XCTAssertEqual(meta["subset"], "skeleton")
+        XCTAssertEqual(meta["surface_normalisation"], SQLiteConceptStore.supportedNormalisation)
+        XCTAssertGreaterThan(Int(meta["concepts"] ?? "0") ?? 0, 250_000)
+    }
+
+    func testARealAncestryWalkReachesMatter() throws {
+        // chemical compound → pure substance → chemical substance → … → matter.
+        let store = try requirePack()
+        XCTAssertEqual(store.concept("Q11173")?.label, "chemical compound")
+        let ancestry = store.ancestry(of: "Q11173")
+        XCTAssertEqual(ancestry["Q79529"], 2, "chemical substance is two hops up")
+        XCTAssertNotNil(ancestry["Q35758"], "matter is an ancestor")
+    }
+
+    func testDescendingIsNearerThanCrossingBranches() throws {
+        // The divergence reading's whole premise, on real data: going deeper stays close,
+        // jumping to an unrelated branch does not.
+        let store = try requirePack()
+        let descent = try XCTUnwrap(store.distance("Q11173", "Q79529"))   // compound → substance
+        let lateral = try XCTUnwrap(store.distance("Q11173", "Q8434"))    // compound → agriculture
+        XCTAssertGreaterThan(lateral, descent)
+    }
+
+    func testAliasesResolveOnRealData() throws {
+        let store = try requirePack()
+        XCTAssertFalse(store.candidates(for: "chemical compound").isEmpty)
+    }
+
+    /// The v1 pack drops leaves, and the cost is not only lost recall. A surface form shared
+    /// between a kept interior node and a dropped leaf now resolves to the interior reading
+    /// alone — confidently, and sometimes wrongly. `mercury` is the case the design note used as
+    /// its canonical ambiguity example, and in this pack it is not ambiguous at all: the planet
+    /// (Q308) is a leaf and absent, so only the element (Q925) remains.
+    func testDroppingLeavesCanRemoveAnAmbiguityRatherThanAMatch() throws {
+        let store = try requirePack()
+        XCTAssertNil(store.concept("Q308"), "the planet Mercury is a leaf, not in a skeleton pack")
+        let claims = store.candidates(for: "mercury")
+        XCTAssertEqual(claims.count, 1, "and so 'mercury' reads as unambiguous, which it is not")
+    }
+
+    func testLookupsAreFastEnoughToRunWhileTyping() throws {
+        let store = try requirePack()
+        let forms = ["chemical compound", "bishop", "line", "matter", "education", "not a concept"]
+        let started = Date()
+        for _ in 0 ..< 1000 {
+            for form in forms { _ = store.candidates(for: form) }
+        }
+        let perLookup = Date().timeIntervalSince(started) / 6000.0
+        // Six n-grams per word at three-word lookahead; the budget is a keystroke.
+        XCTAssertLessThan(perLookup, 0.0005, "\(perLookup * 1e6) µs per lookup")
+        print("candidates(for:) — \(String(format: "%.1f", perLookup * 1e6)) µs/lookup")
+    }
+}
