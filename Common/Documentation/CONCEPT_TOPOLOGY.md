@@ -81,6 +81,36 @@ So disambiguation has to come from somewhere else — confidence from the match 
 multi-word n-grams over single words, or an explicit author confirmation. `document_concepts` has
 a `confidence` column for this. It defaults to `1.0` and nothing ever writes it.
 
+### Correction: the ban is on crossing branches, not on using context
+
+Stated as "never disambiguate by fit", the rule above forbids too much, and the real pack shows
+why. `bishop` is claimed by 28 concepts and they are **two situations at once**:
+
+- `Q134` is the chess piece — minor piece, long-range piece, game piece.
+- `Q29182` is the cleric — ordained minister, priest, head of a diocese.
+- and then 26 specialisations of the cleric, several of them ancestors of each other.
+
+Both spellings of *bishop* are canonical labels, not aliases. Choosing between the chess piece and
+the cleric is choosing a **branch**, and doing that by fit destroys the divergence signal exactly
+as described. Choosing between *bishop* and *Latin Catholic bishop* is choosing a **depth within
+one branch** — both readings have the same ancestry, so neither can be the lateral jump divergence
+looks for, and taking either leaves the measurement unchanged.
+
+So the rule is: **never use context to cross a cluster boundary; inside a cluster, use anything.**
+`ConceptStore.ambiguity(of:)` computes the clusters by single-linkage over `distance`, and
+`AmbiguityAnalysis.isCrossBranch` is the flag a disambiguator must respect. Single linkage because
+a chain of specialisations is one sense even when its ends are far apart.
+
+Where nothing has decided, the provisional reading is the **most general** member of the best
+cluster. Over-specifying is a claim about the text that the text has not made.
+
+### The other legitimate source: sentence-local language
+
+A model reading "the planet's orbit" and concluding *planet* is using linguistic evidence, which is
+independent of ancestry and carries no circularity. Scoped to the **document's topic** it is the
+same trap wearing a different hat, so the scope is enforced rather than documented:
+`ConceptDisambiguator.resolve` is handed a sentence and cannot see the document.
+
 ## Depth pays for itself twice
 
 Because depth is the complexity level, it is also a **presentation control**. A deck can be
@@ -99,6 +129,16 @@ gives the deck its hierarchy — see `PRESENTATION_PROJECTION.md`.
 | `document_concepts` (document_id, qid, concept_label, confidence, location, concept_type) | table exists |
 | `citation_edges`, PK includes `citing_page` | exists |
 | FTS5 virtual tables, `unicode61 remove_diacritics 2` | exists |
+
+The pack itself now exists: `packbuild` on the corpus machine emits `concepts.sqlite` from
+`p279.tsv` plus a `wdlabels` pass over the truthy dump — 288,076 labels and 309,868 aliases over
+the 296,866-node interior, 97.0% label coverage, 63 MB on disk and 20.5 MB gzipped. It is
+gitignored and fetched with `Scripts/fetch-concept-pack.sh`.
+
+⚠️ **Dropping the leaves costs more than recall.** A surface form shared between a kept interior
+node and a dropped leaf resolves to the interior reading alone — confidently, and sometimes
+wrongly. `mercury` above is the example: the planet `Q308` is a leaf and absent from the pack, so
+the element `Q925` is the only claimant and the form reads as unambiguous. It is not.
 
 ⚠️ **The positional and qid columns are not populated.** The only construction site writes
 `document_id` and `concept_label` and nothing else — no qid, no location, no confidence. Every
@@ -137,8 +177,26 @@ piece of work and it is a data-pipeline job, not a client one — the shape of t
 aliases, and `P279` parent edges; *not* the closure, which is derivable) is what a builder has to
 emit.
 
-⚠️ **Nothing calls the tagger yet.** It takes a string and returns matches; what decides *which*
-string, and when, is the watcher problem below.
+`LiveConceptTagger` is what calls it: one block of prose, re-tagged at each word boundary over a
+three-word lookback window, emitting `appeared` / `withdrawn` so a caller can flash a pin on a new
+tag and retract one a longer form swallowed.
+
+**Word boundaries, not sentences, and the cost argument settles it.** A lookup against the real
+pack is **7.1 µs**, so a completed word at three-word lookahead is ~43 µs. What would actually
+stutter is re-tagging a *document* per keystroke, which is why the unit is a block and the window
+is bounded — not a slower cadence. Waiting for sentence-end would also put the pin after the moment
+the author was looking at the word, and that moment is the cheapest author-confirmation available.
+
+Ancestry walks are deliberately *not* in that path. Depth, the sawtooth and divergence all need
+them, none needs to be current to the keystroke, and a caller can run them when the typing stops.
+
+⚠️ **The pins do not exist.** `app.entityType` round-trips through `RichTextCodec` and nothing
+draws it; `EditorToolbarOverlay` has bold/italic/underline with empty action closures. Rendering is
+the open piece, and a confident tag and an ambiguous one must not look alike — if they do, the one
+moment an author would catch a wrong reading is spent on tags that needed no attention.
+
+⚠️ **No disambiguator is implemented.** `ConceptDisambiguator` is a protocol with no conformance,
+so `provisional` — most general of the best cluster — is what a caller gets today.
 
 ⚠️ **The watcher that exists is not the watcher described.** `TextMonitoringService` fires when the
 last non-whitespace character is a period and hands the delegate the last four *sentences*. The

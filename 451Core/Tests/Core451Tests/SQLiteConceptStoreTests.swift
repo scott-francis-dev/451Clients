@@ -234,3 +234,63 @@ final class BundledConceptPackTests: XCTestCase {
         print("candidates(for:) — \(String(format: "%.1f", perLookup * 1e6)) µs/lookup")
     }
 }
+
+/// The ambiguity clustering, against the data the threshold was calibrated on.
+final class RealAmbiguityTests: XCTestCase {
+
+    private func requirePack() throws -> SQLiteConceptStore {
+        try XCTSkipIf(SQLiteConceptStore.bundledPackURL() == nil, "no concept pack in this build")
+        return try XCTUnwrap(SQLiteConceptStore.bundled())
+    }
+
+    /// `bishop` is the case that forced clustering rather than a single verdict: the pack holds
+    /// the chess piece and the cleric under the identical canonical label, plus 26 clerical
+    /// specialisations. One form, both kinds of ambiguity at once.
+    func testTheChessBishopAndTheClericalBishopAreDifferentSenses() throws {
+        let store = try requirePack()
+        XCTAssertEqual(store.concept("Q134")?.label, "bishop")
+        XCTAssertEqual(store.concept("Q29182")?.label, "bishop")
+
+        let analysis = store.ambiguity(of: [
+            ScoredConcept(qid: "Q134", kind: .canonicalLabel, confidence: 0.45),
+            ScoredConcept(qid: "Q29182", kind: .canonicalLabel, confidence: 0.45),
+        ])
+        XCTAssertTrue(analysis.isCrossBranch, "a chess piece is not a cleric")
+        XCTAssertEqual(analysis.clusters.count, 2)
+    }
+
+    func testClericalBishopVariantsAreOneSense() throws {
+        // Latin Catholic and Protestant bishop both descend from "western bishop" — same sense,
+        // different specificity, so narrowing between them from context is legitimate.
+        let store = try requirePack()
+        let analysis = store.ambiguity(of: [
+            ScoredConcept(qid: "Q102039658", kind: .alias, confidence: 0.4),
+            ScoredConcept(qid: "Q102040941", kind: .alias, confidence: 0.4),
+        ])
+        XCTAssertFalse(analysis.isCrossBranch, "these are the same idea at two specificities")
+    }
+
+    func testTheWholeBishopFormSplitsIntoSensesWithTheChessPieceAloneInOne() throws {
+        let store = try requirePack()
+        let candidates = store.candidates(for: "bishop")
+            .map { ScoredConcept(qid: $0.qid, kind: $0.kind, confidence: 0.45) }
+        XCTAssertGreaterThan(candidates.count, 20, "the real pack has many claimants")
+
+        let analysis = store.ambiguity(of: candidates)
+        XCTAssertTrue(analysis.isCrossBranch)
+        let chessCluster = analysis.clusters.first { $0.candidates.contains { $0.qid == "Q134" } }
+        let chess = try XCTUnwrap(chessCluster)
+        XCTAssertFalse(chess.candidates.contains { $0.qid == "Q29182" },
+                       "the cleric must not land in the chess piece's sense")
+    }
+
+    func testTheProvisionalReadingPrefersTheGeneralOverTheSpecific() throws {
+        let store = try requirePack()
+        let analysis = store.ambiguity(of: [
+            ScoredConcept(qid: "Q103140020", kind: .alias, confidence: 0.4),  // Ukrainian Greek Catholic
+            ScoredConcept(qid: "Q102392295", kind: .alias, confidence: 0.4),  // Greek Catholic
+        ])
+        XCTAssertFalse(analysis.isCrossBranch)
+        XCTAssertEqual(analysis.provisional?.qid, "Q102392295", "the less specific reading")
+    }
+}
