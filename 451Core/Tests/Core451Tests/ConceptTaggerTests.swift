@@ -17,7 +17,7 @@ import XCTest
 ///
 /// (*) Q6 is nonsense as biology but makes "mercury" ambiguous against Q40, the planet, which
 ///     hangs off Q20 — exactly the *May / Turkey / Mercury* case the tagger must not resolve.
-private func testPack() -> ConceptPack {
+func testPack() -> ConceptPack {
     ConceptPack(
         concepts: [
             .init(qid: "Q1", label: "entity"),
