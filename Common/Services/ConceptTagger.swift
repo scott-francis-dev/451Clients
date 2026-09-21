@@ -38,13 +38,28 @@ public struct ConceptTagger: Sendable {
         /// `document_concepts` cannot. Picking a number here would impose the stricter caller's
         /// bar on the looser one while looking like a calibrated default, which it would not be.
         ///
-        /// What the numbers buy, measured on real prose against the real pack: at **0** the
-        /// tagger reports part-of-speech noise, because Wikidata has classes for `moved`,
-        /// `toxic`, `small` and `understanding` and they are all legitimate single-word matches.
-        /// At **0.7** only multi-word forms and unambiguous single words survive, which on a
-        /// legal and scientific sample left exactly the concepts a reader would have picked out.
-        /// Somewhere near 0.7 is the line for anything that writes to the index; a provisional
-        /// underline can sit lower.
+        /// **A single word cannot score above 0.60** — 0.35 base, +0.10 unique, +0.15 for a
+        /// mid-sentence capital. So any threshold above 0.60 excludes single words *by
+        /// construction*, not by judgement, and that is worth knowing before picking one.
+        ///
+        /// Measured over 27,836 words of real prose against the real pack:
+        ///
+        /// | bar | matches | what survives |
+        /// |---|---|---|
+        /// | 0 | 9,299 | everything, including `moved`, `toxic`, `small` — Wikidata has classes for all of them |
+        /// | 0.45 | 1,260 | + unambiguous single words |
+        /// | 0.60 | 485 | multi-word forms, and capitalised unambiguous single words |
+        /// | 0.70 | 236 | **multi-word forms only** |
+        ///
+        /// On a Bible-study script, 0.60 was the readable line: *Judaism*, *Torah*, *Aramaic*,
+        /// *Persians*, *Mediterranean*. At 0.70 every one of those disappeared, because each is a
+        /// single word, and what remained was only compounds like *Tribes of Israel*.
+        ///
+        /// > A caution the table hides: this filter runs **before** clustering, so lowering the
+        /// > bar can change which sense `AmbiguityAnalysis.provisional` picks, not merely add
+        /// > matches. `Jewish community` reads as *Jewish community* at 0.70 and *qahal* at 0.60.
+        /// > A threshold should govern what is shown, not what a span is taken to mean, so this
+        /// > is a wart rather than a feature.
         public var minimumConfidence: Double
 
         /// Single words that are never worth a lookup. English only, which is a real limitation

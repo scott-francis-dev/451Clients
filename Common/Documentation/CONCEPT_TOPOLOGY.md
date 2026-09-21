@@ -135,6 +135,13 @@ The pack itself now exists: `packbuild` on the corpus machine emits `concepts.sq
 the 296,866-node interior, 97.0% label coverage, 63 MB on disk and 20.5 MB gzipped. It is
 gitignored and fetched with `Scripts/fetch-concept-pack.sh`.
 
+⚠️ **A document can be badly served by the skeleton and still look fine.** The jtgs script tags
+236 spans at 0.70 over 27,836 words, which reads as sparse-but-clean until you ask what is
+missing: *Israel* and *Jerusalem* are absent from the pack entirely, being instances rather than
+classes, while *Jesus*, *Torah*, *Judaism*, *messiah* and *covenant* are present and were excluded
+only by the threshold. Two different failures with the same symptom, and only one of them is
+fixable by turning a dial.
+
 ⚠️ **Dropping the leaves costs more than recall.** A surface form shared between a kept interior
 node and a dropped leaf resolves to the interior reading alone — confidently, and sometimes
 wrongly. `mercury` above is the example: the planet `Q308` is a leaf and absent from the pack, so
@@ -198,11 +205,14 @@ and three things only showed up there:
   one. It now rejects both edges; interior stopwords stay welcome, so "field of study" and
   "House of Lords" are unaffected. The same fix stopped "the sun" reporting a span a character
   wider than the concept.
-- At `minimumConfidence` 0, the tagger reports part-of-speech noise — Wikidata has classes for
-  `moved`, `toxic`, `small` and `understanding`. At **0.7** only multi-word forms and unambiguous
-  single words survive, which on a legal and scientific sample left exactly the concepts a reader
-  would have picked out. The library default stays 0, because the bar belongs to the caller, but
-  0.7 is the measured line for anything writing to the index.
+- `minimumConfidence` needed calibrating against a real document, and the first reading of it was
+  wrong. **A single word cannot score above 0.60** — 0.35 base, +0.10 unique, +0.15 for a
+  mid-sentence capital — so any bar above 0.60 excludes single words by construction. Over 27,836
+  words: 0 → 9,299 matches (including `moved`, `toxic`, `small`); 0.45 → 1,260; 0.60 → 485;
+  0.70 → 236, **all of them compounds**. On the Bible-study script 0.60 was the readable line
+  (*Judaism*, *Torah*, *Aramaic*, *Persians*), and 0.70 removed every one of them for being one
+  word long. The library default stays 0 — the bar belongs to the caller — but the measurement now
+  lives in the doc comment instead of an assumption.
 - **The one that would have shipped as a bug.** Typing "contract law" matches `contract` the
   instant the space arrives, and `contract` is an alias of `written contract`; "heavy metal" goes
   through `heavy aircraft`. A pin drawn on each new match would show a confident wrong reading and
