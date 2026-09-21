@@ -190,6 +190,26 @@ the author was looking at the word, and that moment is the cheapest author-confi
 Ancestry walks are deliberately *not* in that path. Depth, the sawtooth and divergence all need
 them, none needs to be current to the keystroke, and a caller can run them when the typing stops.
 
+**What running it on real prose changed.** `451 concepts <file>` tags text against the real pack,
+and three things only showed up there:
+
+- `is a` matched `instance of` — a Wikidata *property*, tagged out of two grammatical words. The
+  tagger rejected a span that was *entirely* stopwords but not one that merely began or ended with
+  one. It now rejects both edges; interior stopwords stay welcome, so "field of study" and
+  "House of Lords" are unaffected. The same fix stopped "the sun" reporting a span a character
+  wider than the concept.
+- At `minimumConfidence` 0, the tagger reports part-of-speech noise — Wikidata has classes for
+  `moved`, `toxic`, `small` and `understanding`. At **0.7** only multi-word forms and unambiguous
+  single words survive, which on a legal and scientific sample left exactly the concepts a reader
+  would have picked out. The library default stays 0, because the bar belongs to the caller, but
+  0.7 is the measured line for anything writing to the index.
+- **The one that would have shipped as a bug.** Typing "contract law" matches `contract` the
+  instant the space arrives, and `contract` is an alias of `written contract`; "heavy metal" goes
+  through `heavy aircraft`. A pin drawn on each new match would show a confident wrong reading and
+  then retract it. `LiveConceptTagger` now holds the trailing match in `tentative` and reports it
+  in `appeared` only once a completed word sits after it — one word late, which nobody notices,
+  rather than immediate and wrong.
+
 ⚠️ **The pins do not exist.** `app.entityType` round-trips through `RichTextCodec` and nothing
 draws it; `EditorToolbarOverlay` has bold/italic/underline with empty action closures. Rendering is
 the open piece, and a confident tag and an ambiguous one must not look alike — if they do, the one

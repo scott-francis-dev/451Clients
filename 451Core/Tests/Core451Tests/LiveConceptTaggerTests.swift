@@ -34,18 +34,26 @@ final class LiveConceptTaggerTests: XCTestCase {
         }
     }
 
-    func testAConceptAppearsAtTheBoundaryThatClosesItsWord() {
+    func testAConceptIsTentativeUntilAWordFollowsIt() {
         let live = makeLive()
-        // One character at a time, as the editor will drive it. Handing over a whole word in one
-        // call is a paste, not typing, and is treated as one — see the insertion limit.
+        // One character at a time, as the editor will drive it.
         XCTAssertTrue(type("genetics", into: live).isEmpty, "mid-word must be silent")
-        let update = live.textDidChange("genetics ", cursor: 9)
-        XCTAssertEqual(update?.appeared.map(\.surfaceForm), ["genetics"])
+
+        // The space closes the word, but the next word could still extend it, so it is tentative
+        // rather than drawn.
+        let closed = live.textDidChange("genetics ", cursor: 9)
+        XCTAssertEqual(closed?.appeared, [], "nothing is safe to draw yet")
+        XCTAssertEqual(closed?.tentative.map(\.surfaceForm), ["genetics"])
+
+        // One more word and nothing can swallow it.
+        _ = type("matters", into: live, after: "genetics ")
+        let settled = live.textDidChange("genetics matters ", cursor: 17)
+        XCTAssertEqual(settled?.appeared.map(\.surfaceForm), ["genetics"])
     }
 
     func testTypingAWholeSentenceFlashesEachConceptExactlyOnce() {
         let live = makeLive()
-        let updates = type("genetics and biology and contract law. ", into: live)
+        let updates = type("genetics and biology and contract law. Enough. ", into: live)
         let appeared = updates.flatMap(\.appeared).map(\.surfaceForm)
         XCTAssertEqual(appeared, ["genetics", "biology", "contract law"])
     }
@@ -69,13 +77,20 @@ final class LiveConceptTaggerTests: XCTestCase {
 
         _ = type("New York", into: live)
         let first = live.textDidChange("New York ", cursor: 9)
-        XCTAssertEqual(first?.appeared.map(\.surfaceForm), ["New York"])
+        XCTAssertEqual(first?.appeared, [], "the shorter reading must never be drawn")
+        XCTAssertEqual(first?.tentative.map(\.surfaceForm), ["New York"])
 
         _ = type("City", into: live, after: "New York ")
-        let update = live.textDidChange("New York City ", cursor: 14)
-        XCTAssertEqual(update?.appeared.map(\.surfaceForm), ["New York City"])
-        XCTAssertTrue(update!.withdrawn.contains { $0.surfaceForm == "New York" },
-                      "the shorter reading must be withdrawn, not left alongside")
+        let second = live.textDidChange("New York City ", cursor: 14)
+        XCTAssertEqual(second?.appeared, [], "still the trailing word")
+        XCTAssertEqual(second?.tentative.map(\.surfaceForm), ["New York City"])
+
+        // A following word settles the longer form. "New York" was never drawn, so there is
+        // nothing to withdraw — which is the whole point of holding the trailing match back.
+        _ = type("again", into: live, after: "New York City ")
+        let third = live.textDidChange("New York City again ", cursor: 20)
+        XCTAssertEqual(third?.appeared.map(\.surfaceForm), ["New York City"])
+        XCTAssertEqual(third?.withdrawn, [])
         XCTAssertEqual(live.currentMatches.map(\.surfaceForm), ["New York City"])
     }
 
@@ -91,8 +106,32 @@ final class LiveConceptTaggerTests: XCTestCase {
 
     func testAThreeWordFormIsStillFoundThroughTheWindow() {
         let live = makeLive()
-        let updates = type("genetics is a field of study. ", into: live)
+        let updates = type("genetics is a field of study. Enough. ", into: live)
         XCTAssertTrue(updates.flatMap(\.appeared).contains { $0.surfaceForm == "field of study" })
+    }
+
+    func testAWrongShorterReadingIsNeverDrawnOnTheWayToTheRightOne() {
+        // Found by running the tagger over real prose. Typing "contract law" matches "contract"
+        // the instant the space arrives, and that match reads `written contract`; "heavy metal"
+        // goes through `heavy aircraft`. Reporting those immediately means the editor shows a
+        // confident wrong reading and then takes it back, which is worse than showing nothing.
+        // The real mechanism: "contract" is an ALIAS of `written contract`, so the single word
+        // matches something plausible and wrong before the two-word form arrives to correct it.
+        let nested = ConceptPack(
+            concepts: [
+                .init(qid: "Q1", label: "written contract", aliases: ["contract"]),
+                .init(qid: "Q2", label: "contract law"),
+                .init(qid: "Q3", label: "law"),
+            ],
+            subclassOf: ["Q1": ["Q3"], "Q2": ["Q3"]]
+        )
+        let live = LiveConceptTagger(tagger: ConceptTagger(store: InMemoryConceptStore(pack: nested)))
+        let updates = type("contract law matters here ", into: live)
+        let drawn = updates.flatMap(\.appeared).map(\.surfaceForm)
+        XCTAssertFalse(drawn.contains("contract"),
+                       "the superseded one-word reading must never reach the author")
+        XCTAssertTrue(drawn.contains("contract law"), "the correct reading still arrives")
+        XCTAssertTrue(updates.flatMap(\.withdrawn).isEmpty, "nothing drawn, nothing to retract")
     }
 
     // MARK: Ranges stay true under editing

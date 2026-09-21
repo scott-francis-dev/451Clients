@@ -37,6 +37,14 @@ public struct ConceptTagger: Sendable {
         /// word while someone types can afford to be wrong, and writing a row into
         /// `document_concepts` cannot. Picking a number here would impose the stricter caller's
         /// bar on the looser one while looking like a calibrated default, which it would not be.
+        ///
+        /// What the numbers buy, measured on real prose against the real pack: at **0** the
+        /// tagger reports part-of-speech noise, because Wikidata has classes for `moved`,
+        /// `toxic`, `small` and `understanding` and they are all legitimate single-word matches.
+        /// At **0.7** only multi-word forms and unambiguous single words survive, which on a
+        /// legal and scientific sample left exactly the concepts a reader would have picked out.
+        /// Somewhere near 0.7 is the line for anything that writes to the index; a provisional
+        /// underline can sit lower.
         public var minimumConfidence: Double
 
         /// Single words that are never worth a lookup. English only, which is a real limitation
@@ -103,9 +111,23 @@ public struct ConceptTagger: Sendable {
     private func evaluate(span: [Word], in text: String) -> ConceptMatch? {
         guard let first = span.first, let last = span.last else { return nil }
 
-        // A one-word stopword is never a lookup. A stopword *inside* a longer form is fine —
-        // "House of Lords" is not disqualified by "of".
-        if span.count == 1 && options.stopwords.contains(span[0].normalised) { return nil }
+        // A span may not begin or end with a stopword.
+        //
+        // Measured against real prose rather than reasoned about. Only rejecting a *whole* span
+        // of stopwords let "is a" through, which matched `instance of` — a Wikidata property,
+        // tagged out of two grammatical words, and the worst output the tagger produced. Leading
+        // stopwords are the same failure one step smaller: "the sun" matched `Sun` and reported a
+        // span a character wider than the concept, because the article is grammar the author
+        // typed, not part of what they named.
+        //
+        // Interior stopwords stay welcome — "field of study" and "House of Lords" are
+        // disqualified by neither rule. Edges are where grammar attaches; middles are where
+        // compound names live.
+        //
+        // The cost is real and accepted: "The Hague" and "The Beatles" carry their article. Both
+        // are proper nouns, which makes them leaves, which the v1 pack does not hold anyway.
+        if let first = span.first, options.stopwords.contains(first.normalised) { return nil }
+        if let last = span.last, options.stopwords.contains(last.normalised) { return nil }
 
         let range = first.range.lowerBound ..< last.range.upperBound
         let surfaceForm = ConceptTagger.substring(of: text, utf16Range: range)

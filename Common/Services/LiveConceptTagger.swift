@@ -77,9 +77,29 @@ public final class LiveConceptTagger {
     }
 
     /// What changed, in the terms a caller needs to draw it.
+    ///
+    /// ## Why `appeared` lags a word behind
+    ///
+    /// Typing "contract law" produces a match on "contract" the moment the space after it
+    /// arrives, and that match reads `written contract`. One word later it is withdrawn and
+    /// replaced by `contract law`. Typing "heavy metal" goes through `heavy aircraft` first.
+    ///
+    /// Reporting those as they happen means the editor draws a confident, wrong reading and then
+    /// takes it back — which is worse than drawing nothing, because the author may look during
+    /// the wrong half. So a match is reported in `appeared` only once a completed word sits after
+    /// it and nothing can extend it further. The pin arrives one word late, which nobody notices,
+    /// instead of arriving immediately and lying.
+    ///
+    /// The trailing match is still available in `tentative` for a caller that wants it — an
+    /// inspector, or a UI that shows the current word differently on purpose.
     public struct Update: Sendable, Equatable {
-        /// Newly tagged. This is what flashes a pin.
+        /// Newly tagged **and settled** — no following word can extend it. This is what draws a
+        /// pin.
         public let appeared: [ConceptMatch]
+        /// Matches ending at the last completed word, which the next word may still swallow.
+        /// Deliberately kept out of `appeared`: drawing these is what makes the editor flash a
+        /// wrong reading and take it back. See `Update`'s note.
+        public let tentative: [ConceptMatch]
         /// Withdrawn — usually because a longer form swallowed a shorter one, or the text holding
         /// it was edited away.
         public let withdrawn: [ConceptMatch]
@@ -95,6 +115,9 @@ public final class LiveConceptTagger {
 
     private var text: String = ""
     private var matches: [ConceptMatch] = []
+    /// The settled matches as of the last update, so `appeared` and `withdrawn` are a diff over
+    /// settled state rather than over everything the window happened to recompute.
+    private var settled: [ConceptMatch] = []
 
     public init(tagger: ConceptTagger, options: Options = Options()) {
         self.tagger = tagger
@@ -130,7 +153,9 @@ public final class LiveConceptTagger {
 
         text = newText
 
-        // Existing matches after the insertion point shift by its length.
+        // Existing matches after the insertion point shift by its length — `settled` holds the
+        // same objects and must move with them, or the next diff compares stale positions.
+        settled = shift(settled, at: insertion.offset, by: insertion.length)
         let shifted = matches.map { match -> ConceptMatch in
             guard match.range.lowerBound >= insertion.offset else { return match }
             return ConceptMatch(
@@ -156,39 +181,78 @@ public final class LiveConceptTagger {
         }
 
         matches = (kept + found).sorted { $0.range.lowerBound < $1.range.lowerBound }
+        return diffSettled(in: newText, cursor: cursor, wasFullRescan: false)
+    }
 
-        // Compared by position and form, not by identity: re-tagging the window rediscovers the
-        // same matches it already had, and reporting those as appeared would flash a pin on every
-        // word for words that have not changed.
-        let before = Set(dropped.map(key))
-        let after = Set(found.map(key))
-        return Update(
-            appeared: found.filter { !before.contains(key($0)) },
-            withdrawn: dropped.filter { !after.contains(key($0)) },
+    /// Split the current matches into settled and tentative, and report the change in settled
+    /// state since last time.
+    ///
+    /// The diff is by position and form rather than identity, because the window recomputes
+    /// matches it already had; reporting those as new would pin every word again.
+    private func diffSettled(in newText: String, cursor: Int, wasFullRescan: Bool) -> Update {
+        let boundary = lastCompletedWordStart(in: newText, before: cursor)
+        let settledNow = matches.filter { $0.range.upperBound <= boundary }
+        let tentative = matches.filter { $0.range.upperBound > boundary }
+
+        let previous = Set(settled.map(key))
+        let current = Set(settledNow.map(key))
+        let update = Update(
+            appeared: settledNow.filter { !previous.contains(key($0)) },
+            tentative: tentative,
+            withdrawn: settled.filter { !current.contains(key($0)) },
             all: matches,
-            wasFullRescan: false
+            wasFullRescan: wasFullRescan
         )
+        settled = settledNow
+        return update
+    }
+
+    /// Where the word immediately before `cursor` begins.
+    ///
+    /// A match ending at or after this point sits on the word the author just finished, and the
+    /// next word may still extend it — "contract" becoming "contract law". Everything ending
+    /// before it is safe to draw.
+    private func lastCompletedWordStart(in s: String, before cursor: Int) -> Int {
+        let units = Array(s.utf16)
+        func isWordUnit(_ i: Int) -> Bool {
+            guard i >= 0, i < units.count, let scalar = Unicode.Scalar(units[i]) else { return false }
+            let c = Character(scalar)
+            return c.isLetter || c.isNumber || c == "'" || c == "\u{2019}" || c == "-"
+        }
+        var index = min(cursor, units.count)
+        while index > 0, !isWordUnit(index - 1) { index -= 1 }
+        while index > 0, isWordUnit(index - 1) { index -= 1 }
+        return index
     }
 
     /// Re-tag everything. Used for a paste or a deletion, and available to a caller that knows
     /// the text changed underneath it.
+    ///
+    /// Everything is settled here: there is no "word the author just finished" after a paste, so
+    /// nothing is waiting to be extended.
     @discardableResult
     public func rescan(_ newText: String) -> Update {
-        let previous = Set(matches.map(key))
         text = newText
         matches = tagger.tag(newText)
-        let current = Set(matches.map(key))
-        return Update(
-            appeared: matches.filter { !previous.contains(key($0)) },
-            withdrawn: [],   // positions are meaningless across a rescan; `all` is the truth
-            all: matches,
-            wasFullRescan: true
-        )
+        return diffSettled(in: newText, cursor: newText.utf16.count + 1, wasFullRescan: true)
     }
 
     public func reset() {
         text = ""
         matches = []
+        settled = []
+    }
+
+    private func shift(_ items: [ConceptMatch], at offset: Int, by length: Int) -> [ConceptMatch] {
+        items.map { match in
+            guard match.range.lowerBound >= offset else { return match }
+            return ConceptMatch(
+                range: (match.range.lowerBound + length) ..< (match.range.upperBound + length),
+                surfaceForm: match.surfaceForm,
+                wordCount: match.wordCount,
+                candidates: match.candidates
+            )
+        }
     }
 
     // MARK: - Edit shape
