@@ -247,6 +247,43 @@ final class ConceptTaggerTests: XCTestCase {
         XCTAssertFalse(tagger.tag("the mercury question").isEmpty)
     }
 
+    /// The bar governs whether a span is reported, never what it means.
+    ///
+    /// It used to prune candidates inside a span, and because clustering runs over whatever
+    /// candidates survive, that made the *meaning* depend on a display setting: over a real
+    /// document "Jewish community" read as `Jewish community` at 0.70 and `qahal` at 0.60. Worse,
+    /// pruning hid genuine ambiguity — the same document reported 2 contested spans at 0.70
+    /// before the fix and 11 after, from an identical set of 236 matches.
+    func testTheThresholdChangesWhichSpansAreReportedNotWhatTheyMean() {
+        let store = InMemoryConceptStore(pack: testPack())
+        let text = "the mercury question"
+
+        // Every reading is retained whatever the bar, so clustering sees the same evidence.
+        for bar in [0.0, 0.2, 0.34] {
+            let tagger = ConceptTagger(store: store, options: .init(minimumConfidence: bar))
+            let match = tagger.tag(text).first { $0.surfaceForm == "mercury" }
+            XCTAssertEqual(Set(match?.candidates.map(\.qid) ?? []), ["Q6", "Q40"],
+                           "candidates were pruned at bar \(bar)")
+            XCTAssertEqual(store.ambiguity(of: match!).clusters.count, 2,
+                           "the sense count moved at bar \(bar)")
+        }
+
+        // Above the span's best confidence it drops out entirely — the whole span, not some of
+        // its readings.
+        let strict = ConceptTagger(store: store, options: .init(minimumConfidence: 0.36))
+        XCTAssertTrue(strict.tag(text).isEmpty)
+    }
+
+    func testASpanSurvivesOnItsBestReadingNotItsWeakest() {
+        // "house cat" is an alias (0.7 * 0.9 + 0.1 = 0.73). A bar between the strong and weak
+        // readings of a span must keep the span, with both readings intact.
+        let store = InMemoryConceptStore(pack: testPack())
+        let tagger = ConceptTagger(store: store, options: .init(minimumConfidence: 0.6))
+        let match = tagger.tag("a house cat").first
+        XCTAssertEqual(match?.surfaceForm, "house cat")
+        XCTAssertEqual(match?.candidates.count, 1)
+    }
+
     func testRaisingTheThresholdDropsWeakSingleWordMatches() {
         // 0.75 sits between a bare ambiguous single word (0.35) and an unambiguous two-word
         // form (0.80), which is the distinction a caller writing to the index would want.

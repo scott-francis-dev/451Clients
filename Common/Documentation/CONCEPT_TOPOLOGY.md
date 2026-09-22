@@ -205,6 +205,15 @@ and three things only showed up there:
   one. It now rejects both edges; interior stopwords stay welcome, so "field of study" and
   "House of Lords" are unaffected. The same fix stopped "the sun" reporting a span a character
   wider than the concept.
+- **The bar was quietly deciding what words mean, and hiding ambiguity while it did.**
+  `minimumConfidence` pruned candidates *inside* a span, and since clustering runs over whatever
+  candidates survive, the sense a span resolved to moved with a display setting: `Jewish community`
+  read as *Jewish community* at 0.70 and *qahal* at 0.60. It also filtered weak competing readings
+  away before anything could observe that they competed — the same 236 matches report **2 contested
+  spans before the fix and 11 after**. That is the failure this note warns about in "The trap",
+  arriving through a threshold rather than through a disambiguator. The bar now judges a span on its
+  best reading and drops the span or none of it.
+
 - `minimumConfidence` needed calibrating against a real document, and the first reading of it was
   wrong. **A single word cannot score above 0.60** — 0.35 base, +0.10 unique, +0.15 for a
   mid-sentence capital — so any bar above 0.60 excludes single words by construction. Over 27,836

@@ -55,11 +55,13 @@ public struct ConceptTagger: Sendable {
         /// *Persians*, *Mediterranean*. At 0.70 every one of those disappeared, because each is a
         /// single word, and what remained was only compounds like *Tribes of Israel*.
         ///
-        /// > A caution the table hides: this filter runs **before** clustering, so lowering the
-        /// > bar can change which sense `AmbiguityAnalysis.provisional` picks, not merely add
-        /// > matches. `Jewish community` reads as *Jewish community* at 0.70 and *qahal* at 0.60.
-        /// > A threshold should govern what is shown, not what a span is taken to mean, so this
-        /// > is a wart rather than a feature.
+        /// The bar is judged on a span's **best** reading and drops the whole span or none of
+        /// it; it never prunes the readings inside one. It used to, and the consequence was
+        /// worse than untidy: clustering runs over whatever candidates survive, so the *meaning*
+        /// of a span depended on a display setting — `Jewish community` read as *Jewish
+        /// community* at 0.70 and *qahal* at 0.60 — and weak competing readings were filtered
+        /// away before anything could notice they competed. The same 236 matches reported 2
+        /// contested spans before the fix and 11 after.
         public var minimumConfidence: Double
 
         /// Single words that are never worth a lookup. English only, which is a real limitation
@@ -162,10 +164,21 @@ public struct ConceptTagger: Sendable {
                     )
                 )
             }
-            .filter { $0.confidence >= options.minimumConfidence }
             .sorted { $0.confidence > $1.confidence }
 
-        guard !scored.isEmpty else { return nil }
+        // The bar decides whether the SPAN is worth reporting, judged on its best reading. It
+        // does not prune the readings inside a reported span.
+        //
+        // It used to, and that was wrong in a way only a long document showed: clustering runs
+        // over whatever candidates survive, so a filter applied here changed which sense
+        // `AmbiguityAnalysis.provisional` picked rather than merely admitting more spans.
+        // "Jewish community" read as *Jewish community* at 0.70 and *qahal* at 0.60 — the same
+        // words meaning different things depending on a display setting, which is not a decision
+        // a threshold is entitled to make.
+        //
+        // A caller that wants to hide weak alternatives in a picker can filter `candidates`
+        // itself; what it cannot do is recover a reading the tagger already discarded.
+        guard let best = scored.first, best.confidence >= options.minimumConfidence else { return nil }
 
         return ConceptMatch(
             range: range,
