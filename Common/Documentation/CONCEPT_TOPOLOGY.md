@@ -142,10 +142,44 @@ classes, while *Jesus*, *Torah*, *Judaism*, *messiah* and *covenant* are present
 only by the threshold. Two different failures with the same symptom, and only one of them is
 fixable by turning a dial.
 
-⚠️ **Dropping the leaves costs more than recall.** A surface form shared between a kept interior
-node and a dropped leaf resolves to the interior reading alone — confidently, and sometimes
-wrongly. `mercury` above is the example: the planet `Q308` is a leaf and absent from the pack, so
-the element `Q925` is the only claimant and the form reads as unambiguous. It is not.
+⚠️ **What the pack is missing is instances, not leaves — and I had this wrong.** A surface form
+shared between a concept the pack holds and one it does not resolves to the held reading alone,
+confidently and sometimes wrongly: `mercury` reads as unambiguous because only the element is
+present. But the planet `Q308` is **not a dropped P279 leaf.** It is absent from the P279 graph
+altogether, because a planet is an *instance* of its class rather than a subclass of anything.
+
+Measured, for the nouns the jtgs script is full of:
+
+| | P279 | P31 |
+|---|---|---|
+| Israel `Q801` | **absent** | country, geographic region |
+| Jerusalem `Q1218` | **absent** | city |
+| empire `Q34266` | **absent** | sovereign state |
+| Mercury, the planet `Q308` | **absent** | … |
+| Torah `Q7325` | child 1, parent 66 | ✓ shipped |
+| Jesus `Q302` | parent 1 | ✓ shipped |
+
+So `--include-leaves` would build a 512 MB pack that still holds none of them. The **class**
+vocabulary is in the skeleton and correct — `human`, `star`, `taxon`, `human settlement`,
+`painting` are all interior nodes. What is missing is the named things.
+
+An instance is cheap in the way a class is not: one P31 edge inherits the whole ancestry the
+skeleton already ships, so it costs a label, an alias or two, and an edge — no new hierarchy. The
+expensive part is that there are **119,228,052 of them**, and 57% is not prose vocabulary at all:
+
+| | |
+|---|---|
+| scholarly article | 45,882,913 |
+| human | 13,652,995 |
+| Wikimedia category | 5,833,539 |
+| taxon | 3,848,369 |
+| star | 3,281,395 |
+| galaxy | 2,094,351 |
+| Wikimedia disambiguation page | 1,528,550 |
+| gene / protein | 2,245,746 |
+
+So the open question is not whether to add instances but **which**, and that is open question 0
+again — one pack or a per-discipline set — arriving from the other direction.
 
 ⚠️ **The positional and qid columns are not populated.** The only construction site writes
 `document_id` and `concept_label` and nothing else — no qid, no location, no confidence. Every

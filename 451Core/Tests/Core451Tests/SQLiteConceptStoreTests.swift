@@ -209,14 +209,19 @@ final class BundledConceptPackTests: XCTestCase {
         XCTAssertFalse(store.candidates(for: "chemical compound").isEmpty)
     }
 
-    /// The v1 pack drops leaves, and the cost is not only lost recall. A surface form shared
-    /// between a kept interior node and a dropped leaf now resolves to the interior reading
-    /// alone — confidently, and sometimes wrongly. `mercury` is the case the design note used as
-    /// its canonical ambiguity example, and in this pack it is not ambiguous at all: the planet
-    /// (Q308) is a leaf and absent, so only the element (Q925) remains.
-    func testDroppingLeavesCanRemoveAnAmbiguityRatherThanAMatch() throws {
+    /// A surface form shared between a concept the pack holds and one it does not resolves to the
+    /// held reading alone — confidently, and sometimes wrongly. `mercury` is the case the design
+    /// note used as its canonical ambiguity example, and in this pack it is not ambiguous at all:
+    /// only the element (Q925) is present.
+    ///
+    /// **Why the planet is missing is not what it looks like.** Q308 is not a dropped P279 leaf;
+    /// it is absent from the P279 graph entirely, because a planet is an *instance* of its class
+    /// rather than a subclass of anything — it reaches the hierarchy through P31. So no setting of
+    /// the leaf/interior dial brings it back, and `--include-leaves` would produce a 512 MB pack
+    /// that still does not contain it. Instances are a separate population and a separate file.
+    func testAnAbsentReadingCanRemoveAnAmbiguityRatherThanAMatch() throws {
         let store = try requirePack()
-        XCTAssertNil(store.concept("Q308"), "the planet Mercury is a leaf, not in a skeleton pack")
+        XCTAssertNil(store.concept("Q308"), "the planet Mercury is a P31 instance, not in P279")
         let claims = store.candidates(for: "mercury")
         XCTAssertEqual(claims.count, 1, "and so 'mercury' reads as unambiguous, which it is not")
     }
