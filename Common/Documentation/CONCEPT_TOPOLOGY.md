@@ -194,7 +194,7 @@ labels today, and a bag cannot show a walk.
 | `InMemoryConceptStore` | conformance over a `ConceptPack`; builds the closure at load |
 | `ConceptTagger` (`Common/Services/`) | longest-match n-gram walk over prose → `[ConceptMatch]` |
 | `Concept`, `ConceptMatch`, `ScoredConcept` (`Common/Models/`) | the vocabulary |
-| `ConceptProfile` | affinity scoring, deliberately inert. Nothing populates it |
+| `ConceptProfile` | affinity scoring, deliberately inert. Nothing populates it — see `INTEREST_PROFILE.md` |
 | `EntityKind.concept` spans | positional concepts *in the document* — local, no round trip, and they move with edits |
 
 The store is on-device because the tagger asks a question per n-gram, several per word: a round
