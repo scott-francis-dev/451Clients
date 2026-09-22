@@ -1,230 +1,190 @@
-# Interest over time — what a person is about, and how a server could know
+# Interest over time — the trail is in the documents
 
 **Status:** design only. Nothing here is built. The client has one inert type (`ConceptProfile`);
-the server has a complete, unwired apparatus that does a cruder version of this and does it in the
-wrong place. Both are described in §8.
+the server has a complete, unwired apparatus that does a cruder version of this in the wrong place
+(§7).
 
 A document generates tags. 268 documents generate 268 insular tag sets, and none of them says what
-the person writing them is *about*. This note is how those become one thing that has a shape over
-time, and what part of it may cross a wire.
+the person writing them is *about*. This note is how those become one thing with a shape over
+time.
 
 ---
 
-## 1. Three kinds of thing, one vocabulary
+## 1. The document is the store. There is no second memory.
 
-Documents read, concepts tagged, and objects inside documents — equations, figures, variables,
-constants — all carry weight. They are not three systems. **`IndexEntityType` is already the one
-vocabulary for all of them:**
+The governing constraint, and everything below follows from it:
 
-```swift
-public enum IndexEntityType: String { case document, concept, equation, figure, variable }
-```
+> **A person's ideas and the trail of what they did belong in the document itself.**
 
-`document` sits there as a peer of `concept`, which is the whole answer: an arXiv paper someone
-opened is an `entity_type = document` row, a tagged span is `entity_type = concept`, a lifted
-equation is `entity_type = equation`. Same shape, same index.
+Not in a sidecar file, not in a private database that shadows the documents, and **not in
+markdown**. A 451 document is already the durable, signed, portable, author-controlled record of a
+piece of work. Inventing a parallel store to remember what the documents already say would create
+a second copy with none of those properties, and the copy would be the one that leaks.
 
-`citation_edges` already stores exactly this polymorphic reference —
-`(entity_type, cited_key, cited_document_id, cited_qid, cited_literal)` — because "which documents
-cite X" needed X to be any of those things. A profile needs the same X with a different verb:
+So there is no ledger to design. **The 268 documents are the ledger.** Anything this note calls a
+profile is a **derived index over documents you already hold** — a cache, rebuildable from the
+documents at any time, and never authoritative. If it is lost, it is recomputed. If it disagrees
+with the documents, it is wrong.
+
+This also settles custody without a new mechanism. The boundary is already drawn, by the document:
+the author decides what a document says, whether it is signed, and whether it is published. A
+profile derived from documents inherits that boundary instead of needing one of its own.
+
+And if a profile ever needs to be an artifact a person reads, edits and shares, **it is a
+Document451** like everything else here. It is not a text file in a directory.
+
+---
+
+## 2. Tagging is the orthogonal axis
+
+Prose runs front to back. One document is a line. The tags are what let you cut *across* 268 of
+them — the dimension the prose does not give you, and the reason tags are not merely metadata.
+
+That is what the tag layer is for and what it must stay good at. It is already where it belongs:
+`TextRun.attrs.entityType` and `entityPayload` carry a concept on a span, and a confirmed tag is
+the only thing about a span that survives a save (`ConceptDecoration`). Concepts tagged in your own
+documents are, by construction, the record of what you have written about.
+
+**Documents, concepts and objects are one vocabulary, not three.** `IndexEntityType` already has
+`document` sitting as a peer of `concept`, `equation`, `figure` and `variable`, and
+`citation_edges` already stores the polymorphic reference because "which documents cite X" needed
+X to be any of them. A profile is the same X with a different verb:
 
 > `citation_edges` says **document A cites X.**
-> A profile says **person P engaged with X, in way W, at time T.**
+> An index says **this person's documents engage X, in way W, at time T.**
 
-So: one table keyed by `(entity_type, key)`, not three keyed by kind. Anything that needs a fourth
-kind later gets it by adding a case, the way `.variable` was added.
-
----
-
-## 2. Two streams, and why they must not merge in storage
-
-`ConceptProfile` names the question this answers:
-
-> Whether a public viewpoint and a private reading history are one object or two. They are
-> different custody tiers: one is something a reader might publish, the other is something that
-> should not survive the device.
-
-They are two. **Authoring** is deliberate, is about work the person may publish, and is close to a
-professional profile. **Reading** is incidental, is a record of attention rather than intent, and
-is the half that should not leave.
-
-Merging them into one weight vector merges the custody tiers, and then the private half travels
-wherever the public half goes. So the stream's `kind` is preserved end to end — through the
-rollups, not just at ingest — for two reasons:
-
-1. **The ratio would drown authoring.** People ingest forty things to write one. Raw counts make a
-   profile a picture of what someone browsed.
-2. **The right weighting is unknown.** Bake a ratio into storage and it is unrecoverable. Keep the
-   kinds separate and they can be re-weighted, excluded or audited forever.
-
-Streams merge **at query time, with explicit weights**, and never before.
+So one index keyed by `(entity_type, entity_key)`. A fourth kind later is a new enum case, the way
+`.variable` was.
 
 ---
 
-## 3. The evidence ladder
+## 3. What is missing from the envelope
+
+People ingest forty things to write one. Those forty are the trail — and under §1 they belong in
+the document being written, because that is what they informed.
+
+`Document451` is Dublin Core-shaped and has `subject`, `contributor`, `provenance`, `identifier`,
+`doi`. It has **no field for sources consulted.** That is the one real gap this design opens, and
+it is an envelope change, not a database:
+
+- a consulted source is an `IndexEntityType` reference — usually `document`, sometimes `concept`
+- with a kind from §4 and a timestamp
+- written into the draft as it is drafted
+
+Which yields the strongest claim in this note, and the one worth arguing about: **if it did not
+inform a document, it is not part of your trail.** Reading with nothing open leaves no record.
+That is a deliberate floor, not an omission — it is what stops this becoming ambient surveillance
+of a person's attention, and it costs little, because reading that never reached any document is
+exactly the reading that had no consequence.
+
+`citation_edges` is the published half of the same idea: a citation is a consulted source the
+author decided to declare. A consulted-source list is the part that does not rise to a citation —
+which makes it a **pre-citation graph**, and the best available evidence for what a *section* is
+about, because the sources someone consulted while writing a passage describe it more reliably
+than its prose does. That feeds the sawtooth in `CONCEPT_TOPOLOGY.md` directly.
+
+---
+
+## 4. Two kinds of engagement, kept apart
 
 | kind | what it means |
 |---|---|
-| `authored` | the person wrote it, and confirmed the reading. Strongest, and the only kind that already persists — see `ConceptDecoration` |
-| `cited` | reading converted into writing. Unambiguous, and `citation_edges` already records it |
-| `dwelled` | engaged, unconverted |
-| `opened` | contact |
-| `surfaced` | offered and not opened. Arguably *negative* evidence |
+| `authored` | the person wrote it and confirmed the reading. Strongest, and already persists |
+| `cited` | consulted, and declared. Unambiguous; `citation_edges` already records it |
+| `consulted` | opened while drafting, not declared |
+| `surfaced` | offered during drafting and not opened. Arguably *negative* evidence |
 
-**Instrument `cited` first.** It is the only rung that needs no calibration — a citation is a fact,
-where dwell is a threshold somebody has to choose. It is also already in the schema.
+**Instrument `cited` first.** It is the only rung needing no calibration — a citation is a fact
+where dwell is a threshold somebody has to choose — and it already has a home.
 
-The thirty-nine things read and not written about are not noise. They are one of *rejected*,
-*background*, or *not yet written about*, and those are very different futures. Keeping them with
-their kind intact is what allows that to be sorted out later rather than guessed at now.
+The `kind` must survive every rollup, for two reasons. Forty-to-one means raw counts would make an
+index a picture of browsing rather than of work. And the right weighting between writing and
+consulting is unknown, so baking a ratio into the index is unrecoverable. **The kinds merge at
+query time with explicit weights, and never before.**
 
----
-
-## 4. Time: buckets, not decay
-
-Exponential decay is the obvious answer and the wrong one. It is lossy and irreversible: someone
-who spent a year on maritime law and has not returned to it has that year erased, and **returning
-to an old subject is itself a strong signal** whose evidence decay destroys.
-
-Buckets keep it. Day, week, month, year, rolled up as they age — roughly sixty days at day
-granularity, a year at week, then months, then years forever. That is kilobytes.
-
-The important property is not storage. It is that **the 269th document is an append, never a
-recompute.** Its tags land in today's bucket; every reading of the profile is a query. A mutable
-weight vector drifts, cannot be audited, and cannot be rebuilt after a bad tagging run or a pack
-update. An append-only ledger can always be replayed.
+The thirty-nine that did not convert are not noise. They are one of *rejected*, *background*, or
+*not yet written about*, and those are very different futures.
 
 ---
 
-## 5. Depth does three jobs
+## 5. Time: buckets, not decay
+
+Exponential decay is the obvious answer and the wrong one. It is lossy and irreversible: a year
+spent on maritime law is erased, and **returning to an old subject is itself a strong signal**
+whose evidence decay has destroyed.
+
+Buckets keep it — day, week, month, year, rolled up as they age. Sixty days at day granularity, a
+year at week, then months, then years forever. Kilobytes.
+
+But the real reason is §1: since the documents are the store, **the index is always an append and
+never a recompute**, and can be rebuilt by rewalking the documents. The 269th document adds its
+tags to today's bucket. A mutable weight vector drifts, cannot be audited, and cannot be recovered
+after a bad tagging run or a pack update.
+
+---
+
+## 6. Depth does three jobs
 
 Every concept has ancestry through `P279`, and `CONCEPT_TOPOLOGY.md` already uses depth as a
-presentation control — "level 4 for an overview talk and level 6 for a seminar". The same number
-does three things here, which is the reason this design is small.
+presentation control — level 4 for an overview talk, level 6 for a seminar. The same number does
+three things here, which is why this design stays small.
 
 **Recency and the long arc are one mechanism.** Deep tags — *Halakha*, *Second Temple period* —
-are what someone is working on now. The same events rolled up to their ancestors — *Judaism*,
-*ancient history* — are what they are about. Not two systems with two decay constants: one ledger,
-read at two depths.
+are what someone is working on now. The same events rolled to their ancestors — *Judaism*,
+*ancient history* — are what they are about. One index, read at two depths; not two systems with
+two decay constants.
 
-**Rollup is a join, not a table.** Ancestry comes from `parents`; materialising it would go stale
-the moment the pack updates.
+**Rollup is a join against `parents`, never a table.** Materialising it goes stale the moment the
+pack updates.
 
-**Depth is the custody dial.** This is what makes §2 workable rather than merely principled:
+**Depth is the custody dial.**
 
 | | |
 |---|---|
-| "read a specific paper on Second Temple Judaism" | depth 6 — identifying — never leaves |
-| "interested in ancient history" | depth 3 — aggregate — safe to send |
+| "consulted a specific paper on Second Temple Judaism" | depth 6 — identifying — stays in the document |
+| "works on ancient history" | depth 3 — aggregate — may be summarised outward |
 
-So reading can inform what crosses the wire **only above a depth threshold**. The specific keys
-stay home; the ancestors travel. That is what lets a reading trail make the profile a *leading*
-indicator — where someone is going, not only where they have been — without exporting what they
-opened.
-
-A caveat that must not get lost: depth is not uniformly meaningful across branches (open question
-2 in `CONCEPT_TOPOLOGY.md`), so a single global threshold is a blunt instrument. It is defensible
-as a privacy floor precisely because being blunt in the safe direction is the right failure.
+A caveat that must not get lost: depth is not uniformly meaningful across branches (open question 2
+in `CONCEPT_TOPOLOGY.md`), so a global threshold is blunt. It is defensible as a privacy floor
+precisely because blunt in the safe direction is the right failure.
 
 ---
 
-## 6. Schema
-
-```sql
--- Append-only. One row per engagement. Nothing is ever updated.
-CREATE TABLE tag_event (
-    entity_type TEXT NOT NULL,      -- IndexEntityType: document|concept|equation|figure|variable
-    entity_key  TEXT NOT NULL,      -- qid for a concept, document id for a document, key otherwise
-    kind        TEXT NOT NULL,      -- authored|cited|dwelled|opened|surfaced
-    weight      REAL NOT NULL,
-    occurred_at INTEGER NOT NULL,
-    document_id TEXT,               -- the document this was found in or is about
-    drafting_id TEXT                -- the document being WRITTEN when this happened, if any
-);
-
--- Rolled up as it ages. `kind` survives; streams merge only at query time.
-CREATE TABLE profile_bucket (
-    period       TEXT NOT NULL,     -- day|week|month|year
-    period_start INTEGER NOT NULL,
-    entity_type  TEXT NOT NULL,
-    entity_key   TEXT NOT NULL,
-    kind         TEXT NOT NULL,
-    weight       REAL NOT NULL,
-    event_count  INTEGER NOT NULL,
-    PRIMARY KEY (period, period_start, entity_type, entity_key, kind)
-) WITHOUT ROWID;
-```
-
-`drafting_id` is worth more than it looks. "While drafting document 269, these forty were read" is
-structurally `citation_edges` one step earlier — a **pre-citation graph**. It is also the best
-available evidence for what a *section* is about, because the sources someone consulted while
-writing a passage describe it more reliably than its prose does. That feeds the sawtooth directly.
-
----
-
-## 7. What crosses to the server
-
-Not the ledger. A **derived, depth-limited, author-inspectable summary**, and the three adjectives
-are each load-bearing.
-
-- **Derived** — an abstraction over documents, not the documents. "Works on ancient history and
-  philosophy of science" is a different kind of disclosure from "just typed *Jerusalem*".
-- **Depth-limited** — §5. Specific keys do not travel.
-- **Author-inspectable** — the person must be able to read and edit what represents them, or it is
-  a behavioural record they cannot contest.
-
-On that last point: **SQLite is the store, markdown is the view.** The agent-memory pattern —
-plain files at the root of where work happens — works because a person can open them. That is the
-right property for the artifact a profile emits, even though the durable half underneath has to be
-relational, because the rollup is a join against `parents` and a markdown file cannot walk
-ancestry.
-
-This re-enables `contextBoost`, which was deliberately zeroed. **That reversal needs stating as a
-reversal.** The original reason was sound and has not evaporated; what changed is that the artifact
-is now derived on-device and author-controlled rather than accumulated server-side without anyone
-seeing it. If that property is ever lost, the reason to have turned it off comes straight back.
-
----
-
-## 8. What exists, and what does not
+## 7. What exists, and what does not
 
 **On the client:** `ConceptProfile` — weights and `affinity(for:)`, deliberately inert, no
 persistence, no `Codable`, no network path. Nothing populates it. Its two open questions are the
-two this note answers.
+two this note answers: it is built from documents, and the public and private halves are separated
+by the document boundary rather than by being two objects.
 
-**On the server** (`SearchIndexService.swift`) — and this is the part worth knowing before
-building anything:
+**On the server** (`SearchIndexService.swift`), and this is worth knowing before anything is built:
 
 | | |
 |---|---|
 | `user_context (persona_id, concept_label, qid, weight, last_seen, hit_count)` | table exists |
-| `recordInteraction(personaId:conceptLabels:)` | **written, and called by nothing** |
+| `recordInteraction(personaId:conceptLabels:)` | **written, called by nothing** |
 | `contextBoost`, computed from `user_context` | wired through to the search route |
-| `search_history` + `recordSearch` | written, and called by nothing |
+| `search_history` + `recordSearch` | written, called by nothing |
 
-⚠️ So a server-held interest profile is already built and one call site from being live. It is
-also the wrong shape in every respect this note argues for: keyed by `concept_label` rather than
-qid, a single mutable weight capped at 5.0, `hit_count` and `last_seen` instead of buckets, no
-`kind`, no `entity_type`, and it accumulates **on the server** — which is the custody arrangement
-`ConceptProfile` says was deliberately abandoned.
+⚠️ A server-held interest profile is already built and one call site from live. It is the wrong
+shape in every respect argued here — keyed by `concept_label` rather than qid, one mutable weight
+capped at 5.0, `hit_count` and `last_seen` instead of buckets, no `kind`, no `entity_type` — and it
+accumulates **on the server**, which under §1 is the wrong place by construction, because it is a
+record of a person that is not in any document they control.
 
-It should not be extended into this design. Deciding what to do with it — delete, or keep as the
-receiving end of a client-derived summary — is open question 1.
-
-**Nothing anywhere records reading, dwell, or objects.** `citation_edges` records citation, which
-is the one rung of §3's ladder with a home.
+**Nothing records consulted sources anywhere**, and `Document451` has nowhere to put them (§3).
+`citation_edges` records the declared half only.
 
 ---
 
-## 9. Open questions
+## 8. Open questions
 
-1. **What happens to `user_context` and `search_history`.** Live but unreachable code that
-   implements a rejected design is worse than either deleting it or finishing it.
-2. **Where the depth threshold sits**, given that depth is not comparable across branches.
-3. **How dwell is measured** without becoming surveillance — and whether it is worth measuring at
-   all before `cited` is instrumented and understood.
-4. **Whether the profile is per-persona.** A person with several personas may intend them to have
-   separate interests; `user_context` assumes per-persona and nothing has confirmed that is right.
-5. **How location rides along.** It has the identical depth problem — a country is safe, a street
-   address is not — and should almost certainly use the same envelope and the same threshold rule
-   rather than inventing a second one.
+1. **What happens to `user_context` and `search_history`.** Live but unreachable code implementing
+   a design this note rejects is worse than either deleting it or finishing it.
+2. **Where consulted sources sit in the envelope** — a new field, or `attributes`, and whether
+   they are inside the signed payload. A trail that can be edited after signing says less than one
+   that cannot; a trail that cannot be edited is a trail the author cannot retract.
+3. **Where the depth threshold sits**, given depth is not comparable across branches.
+4. **Whether the index is per-persona.** `user_context` assumes so and nothing has confirmed it.
+5. **How location rides along.** Identical depth problem — a country is safe, a street address is
+   not — and it should share the envelope and the threshold rather than inventing a second rule.
