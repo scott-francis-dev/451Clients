@@ -202,6 +202,7 @@ struct TextBlockEditorView: View {
     var onTextChanged: (() -> Void)?
 
     @StateObject private var context = RichTextContext()
+    @StateObject private var tagging = BlockConceptTagging()
     @State private var measuredContentHeight: CGFloat = 0
 
     private var textContent: NSAttributedString {
@@ -219,6 +220,7 @@ struct TextBlockEditorView: View {
                 guard let index = blocks.firstIndex(where: { $0.id == blockId }) else { return }
                 blocks[index] = .text(id: blockId, content: NSMutableAttributedString(attributedString: newValue))
                 measureContent()
+                tagging.noteTextChanged()
                 onTextChanged?()
             }
         )
@@ -235,19 +237,39 @@ struct TextBlockEditorView: View {
     var body: some View {
         Group {
             if isActive {
-                RichTextKit.RichTextEditor(text: textBinding, context: context)
+                RichTextKit.RichTextEditor(text: textBinding, context: context) { component in
+                    if let textView = component as? BlockTextView {
+                        tagging.attach(to: textView)
+                    }
+                }
                     .frame(height: editorHeight)
                     .onAppear {
                         onContextReady(context)
                         measureContent()
+                        tagging.onStorageEdited = { pushEditedTextThroughBinding() }
                     }
                     .onChange(of: context.selectedRange) { _ in
                         onContextReady(context)
+                    }
+                    .popover(
+                        item: $tagging.selection,
+                        attachmentAnchor: .rect(.rect(tagging.selection?.anchor ?? .zero)),
+                        arrowEdge: .top
+                    ) { selection in
+                        ConceptTagPopover(selection: selection, tagging: tagging)
                     }
             } else {
                 readOnlyView
             }
         }
+    }
+
+    /// After a tag confirm/remove writes into the text storage, mirror it into the block. The
+    /// editor never reads the binding after setup, so the storage is the live copy and this keeps
+    /// the persisted one in step. The string is unchanged, so the tagger sees nothing to redo.
+    private func pushEditedTextThroughBinding() {
+        guard let edited = tagging.editedText else { return }
+        textBinding.wrappedValue = edited
     }
 
     private func measureContent() {

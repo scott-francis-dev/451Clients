@@ -207,7 +207,7 @@ struct DiscoveryView: View {
                             selectedTemplate = .journal
                             createFromTemplate()
                         } label: {
-                            Label("Journal Entry", systemImage: "journal.badge.plus")
+                            Label("Journal Entry", systemImage: "note.text.badge.plus")
                         }
                         
                         Button {

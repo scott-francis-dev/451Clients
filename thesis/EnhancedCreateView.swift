@@ -129,7 +129,7 @@ struct EnhancedCreateView: View {
                 selectedTemplate = .journal
                 createFromTemplate()
             } label: {
-                Label("Journal Entry", systemImage: "journal.badge.plus")
+                Label("Journal Entry", systemImage: "note.text.badge.plus")
             }
             
             Button {
@@ -465,7 +465,7 @@ enum DraftTemplate: CaseIterable {
         switch self {
         case .article: return "newspaper.fill"
         case .story: return "book.fill"
-        case .journal: return "journal.badge.plus"
+        case .journal: return "note.text.badge.plus"
         case .letter: return "envelope.fill"
         case .blank: return "doc.text.fill"
         }
