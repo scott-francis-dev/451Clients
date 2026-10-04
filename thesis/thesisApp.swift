@@ -77,6 +77,12 @@ struct MyApp: App {
         }
         #if os(macOS)
         .defaultSize(width: 1280, height: 860)
+        // The window's size is the user's, never derived from content. Without this,
+        // NSHostingView animates the window toward every new content ideal — and a sidebar whose
+        // content grows while the author types makes that a feedback loop AppKit eventually
+        // kills (NSGenericException "more Layout Window passes than views", three crashes
+        // 2026-09-26 → 10-03). The view-level mitigations helped; this removes the motor.
+        .windowResizability(.contentMinSize)
         #endif
         .commands {
             SidebarCommands()
@@ -85,6 +91,25 @@ struct MyApp: App {
 #endif
             RichTextCommand.FormatMenu()
         }
+
+        #if os(macOS)
+        // The concept stage lives in its own window: six layout-loop crashes proved that a
+        // sidebar updating while the author types shares too much layout machinery with the
+        // text view. A separate NSWindow is the isolation that cannot leak — the panels'
+        // updates land in a window the editor's layout engine never hears about.
+        Window("Concepts", id: "concepts") {
+            HStack(spacing: 0) {
+                ConceptHierarchyPanel()
+                    .frame(width: 280)
+                Divider()
+                RelatedArticlesPanel()
+                    .frame(minWidth: 280, maxWidth: .infinity)
+            }
+            .frame(minWidth: 580, minHeight: 420)
+        }
+        .defaultSize(width: 660, height: 720)
+        .windowResizability(.contentMinSize)
+        #endif
     }
 }
 

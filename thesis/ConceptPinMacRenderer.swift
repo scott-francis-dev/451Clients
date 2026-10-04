@@ -19,6 +19,7 @@ import AppKit
 final class ConceptPinMacRenderer: NSObject, ConceptPinRendering {
 
     var onTap: ((ConceptDecoration, CGRect) -> Void)?
+    var calloutText: ((ConceptDecoration) -> String)?
 
     private weak var host: NSTextView?
     private var decorations: [ConceptDecoration] = []
@@ -99,11 +100,9 @@ final class ConceptPinMacRenderer: NSObject, ConceptPinRendering {
         guard callouts[decoration.range] == nil else { return }
         guard let anchor = rect(for: decoration.nsRange) else { return }
 
-        let text: String
-        switch decoration.state {
-        case .contested(let alternatives): text = "\(alternatives) readings"
-        default: text = decoration.label ?? "concept"
-        }
+        // The sense, not the word again — the controller decides what discriminates (label,
+        // parent taxonomy, or gloss). The fallback only fires if no closure was installed.
+        let text = calloutText?(decoration) ?? decoration.label ?? "concept"
 
         let pillColor = decoration.kind.macPinColor
         let label = NSTextField(labelWithString: text)
@@ -244,7 +243,9 @@ private extension ConceptDecoration.State {
     /// one state that asks the author for something — gets extra weight.
     var macUnderline: (style: NSUnderlineStyle, alpha: CGFloat) {
         switch self {
-        case .provisional: return (NSUnderlineStyle.single.union(.patternDot), 0.5)
+        // Yellow carries less contrast than the teal these were tuned on; keep the dotted state
+        // above the edge of visibility.
+        case .provisional: return (NSUnderlineStyle.single.union(.patternDot), 0.65)
         case .contested: return (NSUnderlineStyle.thick.union(.patternDash), 0.9)
         case .confirmed: return (.single, 0.85)
         }

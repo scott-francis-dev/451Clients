@@ -64,6 +64,10 @@ struct DraftEditorView: View {
     // Controls tab bar visibility while this view is visible
     @State private var hideTabBar: Bool = true
 
+    /// Opens the separate "Concepts" window (see thesisApp) — the concept stage's home since
+    /// the in-editor sidebars were convicted of the layout-loop crashes (bisect 2026-10-03).
+    @Environment(\.openWindow) private var openWindow
+
     // A virtual extra tab at the end that creates a page when selected.
     private var addPageTabIndex: Int { book.pages.count }
 
@@ -271,21 +275,10 @@ struct DraftEditorView: View {
             // Three-column editor layout with sidebars on macOS
             VStack(spacing: 0) {
                 HStack(spacing: 0) {
-                    if showSidebars {
-                        CreateLLMSuggestionsSidebar(
-                            pageText: currentPagePlainText,
-                            searchSummary: searchResultsSummary,
-                            isGeneratingSummary: isGeneratingSummary
-                        )
-                            .frame(minWidth: 220, idealWidth: 260, maxWidth: 320)
-                            .background(Color(NSColor.controlBackgroundColor))
-                            .overlay(
-                                Rectangle()
-                                    .fill(Color(NSColor.separatorColor))
-                                    .frame(width: 1),
-                                alignment: .trailing
-                            )
-                    }
+                    // No concept panels inside this window — six layout-loop crashes proved a
+                    // live sidebar and the text view cannot share a layout engine. The concept
+                    // stage lives in the separate "Concepts" window (thesisApp), opened from
+                    // the toolbar tag button or the Window menu.
 
                     // Center "paper" area with gray background
                     ZStack {
@@ -301,20 +294,14 @@ struct DraftEditorView: View {
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-                    if showSidebars {
-                        Group {
-                            if let chart = selectedChart {
-                                ChartEditorSidebarPanel(
-                                    chartData: chart,
-                                    onRemove: {
-                                        withAnimation { selectedChart = nil }
-                                    },
-                                    onDismiss: { withAnimation(.easeInOut(duration: 0.2)) { selectedChart = nil } }
-                                )
-                            } else {
-                                CreateSearchResultsSidebar(query: searchQueryBinding, results: derivedSearchResults)
-                            }
-                        }
+                    if showSidebars, let chart = selectedChart {
+                        ChartEditorSidebarPanel(
+                            chartData: chart,
+                            onRemove: {
+                                withAnimation { selectedChart = nil }
+                            },
+                            onDismiss: { withAnimation(.easeInOut(duration: 0.2)) { selectedChart = nil } }
+                        )
                         .frame(minWidth: 220, idealWidth: 280, maxWidth: 360)
                         .background(Color(NSColor.controlBackgroundColor))
                         .overlay(
@@ -326,6 +313,12 @@ struct DraftEditorView: View {
                     }
                 }
             }
+            // Pinned ideal size, deliberately: with a content-derived ideal, every sidebar
+            // update moves the window's preferred size, NSHostingView animates toward it, the
+            // resize re-measures content, and AppKit's layout-loop breaker eventually aborts
+            // (NSGenericException, twice on 2026-09-26). A constant ideal starves that engine —
+            // the user still resizes freely; SwiftUI just never volunteers a window resize.
+            .frame(idealWidth: 1280, idealHeight: 800)
             // Principal title view (tappable -> inline TextField)
             .toolbar {
                 ToolbarItem(placement: .principal) {
@@ -349,6 +342,19 @@ struct DraftEditorView: View {
                     }
                     .help(showSidebars ? "Hide sidebars" : "Show sidebars")
                     .keyboardShortcut("s", modifiers: [.command, .shift])
+                }
+            }
+            // The concept stage, in its own window since the in-editor sidebars were convicted
+            // of the layout-loop crashes.
+            .toolbar {
+                ToolbarItem(placement: .automatic) {
+                    Button {
+                        openWindow(id: "concepts")
+                    } label: {
+                        Label("Concepts", systemImage: "tag")
+                    }
+                    .help("Open the Concepts window — trail, hierarchy, and related articles")
+                    .keyboardShortcut("k", modifiers: [.command, .shift])
                 }
             }
             #else
@@ -560,6 +566,17 @@ struct DraftEditorView: View {
             activeBlockId = initialId
         }
         activeBlockContext = nil
+
+        // The horizons read the document through this closure so they always see current state:
+        // @State storage is a live box, and text-block contents are reference types.
+        WritingHorizonEngine.shared.configure { [self] in
+            WritingHorizonEngine.Snapshot(
+                blocks: documentBlocks,
+                activeBlockId: activeBlockId,
+                book: book,
+                pageIndex: selectedPageIndex
+            )
+        }
     }
 
     private func syncBlocksToPage() {

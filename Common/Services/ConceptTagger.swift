@@ -149,7 +149,19 @@ public struct ConceptTagger: Sendable {
         let range = first.range.lowerBound ..< last.range.upperBound
         let surfaceForm = ConceptTagger.substring(of: text, utf16Range: range)
 
-        let candidates = store.candidates(for: surfaceForm)
+        var candidates = store.candidates(for: surfaceForm)
+
+        // Plural fallback: pack labels are singular ("metallic glass") and prose is routinely
+        // plural ("metallic glasses"), and without this the bigram misses entirely — leaving the
+        // bare unigram to match something else ("glasses", the eyewear). Spelling rules, not a
+        // lemmatiser: this layer is dictionary lookup, and a model guessing lemmas from context
+        // would smuggle NLP into it. Tried only when the exact form misses, so an exact plural
+        // surface in the pack still wins untouched.
+        var inflected = false
+        if candidates.isEmpty, let singular = ConceptTagger.singularised(span.map(\.normalised)) {
+            candidates = store.candidates(for: singular)
+            inflected = true
+        }
         guard !candidates.isEmpty else { return nil }
 
         let scored = candidates
@@ -160,7 +172,8 @@ public struct ConceptTagger: Sendable {
                     confidence: confidence(
                         for: candidate,
                         span: span,
-                        claimCount: candidates.count
+                        claimCount: candidates.count,
+                        inflected: inflected
                     )
                 )
             }
@@ -210,7 +223,7 @@ public struct ConceptTagger: Sendable {
     /// (4) is the weakest and is confined to single words, where it is also the only thing that
     /// can lift one over the default bar. Sentence-initial capitals are not counted, because
     /// there the capital says nothing.
-    private func confidence(for candidate: ConceptCandidate, span: [Word], claimCount: Int) -> Double {
+    private func confidence(for candidate: ConceptCandidate, span: [Word], claimCount: Int, inflected: Bool = false) -> Double {
         var score: Double
         switch span.count {
         case 1: score = 0.35
@@ -219,6 +232,9 @@ public struct ConceptTagger: Sendable {
         }
 
         if candidate.kind == .alias { score *= 0.9 }
+        // An inflection-matched form is one spelling rule away from what the author typed —
+        // almost as good as exact, and it should not outscore an exact claim on the same span.
+        if inflected { score *= 0.95 }
         if claimCount == 1 { score += 0.10 }
         if span.count == 1, let word = span.first, word.isCapitalised, !word.isSentenceInitial {
             score += 0.15
@@ -301,6 +317,27 @@ public struct ConceptTagger: Sendable {
         flush()
 
         return words
+    }
+
+    // MARK: - Singular fallback
+
+    /// The n-gram with its last word singularised by English spelling rules, or nil when the last
+    /// word does not look plural. Last word only: English pluralises the head noun, and the head
+    /// of a compound label sits at the end ("metallic glass**es**").
+    static func singularised(_ tokens: [String]) -> String? {
+        guard let last = tokens.last, let singular = singularWord(last) else { return nil }
+        return (tokens.dropLast() + [singular]).joined(separator: " ")
+    }
+
+    private static func singularWord(_ word: String) -> String? {
+        guard word.count > 3, word.hasSuffix("s") else { return nil }
+        // Words that end in s without being plural — glass, virus, analysis.
+        if word.hasSuffix("ss") || word.hasSuffix("us") || word.hasSuffix("is") { return nil }
+        if word.hasSuffix("ies") { return String(word.dropLast(3)) + "y" }
+        for suffix in ["sses", "ches", "shes", "xes", "zes", "oes"] where word.hasSuffix(suffix) {
+            return String(word.dropLast(2))
+        }
+        return String(word.dropLast())
     }
 
     static func substring(of text: String, utf16Range: Range<Int>) -> String {

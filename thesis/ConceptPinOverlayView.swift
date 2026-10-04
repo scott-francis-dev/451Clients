@@ -20,6 +20,9 @@ final class ConceptPinOverlayView: UIView, ConceptPinRendering {
     /// A pin was tapped. The rect is the tapped line fragment, in the text view's coordinates,
     /// for anchoring a popover.
     var onTap: ((ConceptDecoration, CGRect) -> Void)?
+    /// Unused here — iOS has no transient callout pills yet. Present to satisfy the renderer
+    /// protocol so the controller wires both platforms the same way.
+    var calloutText: ((ConceptDecoration) -> String)?
 
     private weak var host: UITextView?
     private var decorations: [ConceptDecoration] = []
@@ -106,8 +109,10 @@ final class ConceptPinOverlayView: UIView, ConceptPinRendering {
             }
 
             if case .contested(let alternatives) = decoration.state, let last = rects.last {
+                // Superscript over the span's own last glyph — hanging it past maxX put it on top
+                // of the next word (and the caret), which is where the eye and the finger go next.
                 let badge = badgeLayer(count: alternatives, color: color,
-                                       at: CGPoint(x: last.maxX + 3, y: last.minY - 4))
+                                       at: CGPoint(x: last.maxX - 6, y: last.minY - 12))
                 layer.addSublayer(badge)
                 pinLayers.append(badge)
                 if shouldFlash { flash(badge) }
@@ -219,7 +224,9 @@ private extension ConceptDecoration.State {
     /// one state that asks the author for something — gets extra weight.
     var lineStyle: (dash: [NSNumber]?, width: CGFloat, alpha: CGFloat) {
         switch self {
-        case .provisional: return ([2, 3], 1.5, 0.45)
+        // Yellow carries less contrast than the teal these were tuned on; the dotted state was
+        // sitting at the edge of visibility at 0.45.
+        case .provisional: return ([2, 3], 1.5, 0.65)
         case .contested: return ([5, 3], 2, 0.9)
         case .confirmed: return (nil, 1.5, 0.85)
         }
