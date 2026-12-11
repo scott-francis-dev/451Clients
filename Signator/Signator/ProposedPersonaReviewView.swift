@@ -140,13 +140,13 @@ struct ProposedPersonaReviewView: View {
 
                     do {
                         let acceptingDID = acceptingPersona.id
-                        let privateKey = try PrivateKeyStore.loadPrivateKey(for: acceptingDID)
                         let publicKeyB64 = acceptingPersona.publicKeyBase64
 
                         let timestamp = ISO8601DateFormatter().string(from: Date())
                         let canonical = canonicalAcceptanceMessage(token: token, acceptingDID: acceptingDID, timestamp: timestamp)
-                        let signature = try privateKey.signature(for: Data(canonical.utf8))
-                        let signatureB64 = Data(signature.derRepresentation).base64EncodedString()
+                        let signatureB64 = try SecureEnclaveKeyStore
+                            .sign(Data(canonical.utf8), for: acceptingDID)
+                            .base64EncodedString()
 
                         try await ProposalVerificationService.shared.submitAcceptance(
                             proposalID: token.payload.proposalID,

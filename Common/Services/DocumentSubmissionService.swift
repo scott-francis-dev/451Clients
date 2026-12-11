@@ -146,7 +146,6 @@ private struct EmptyResponse: Decodable { }
 @available(*, deprecated, message: "Use DocumentSigningService.completeSigningWorkflow() for the new ledger-based workflow")
 public func submitSignedDocumentFlow(
     documentData: Data,
-    privateKey: P256.Signing.PrivateKey,
     personaDid: String,
     personaPublicKey: String,
     isPublic: Bool,
@@ -168,7 +167,6 @@ public func submitSignedDocumentFlow(
 /// This is the recommended approach for new code
 public func submitSignedDocumentFlowV2(
     documentData: Data,
-    privateKey: P256.Signing.PrivateKey,
     personaDid: String,
     personaPublicKey: String,
     isPublic: Bool,

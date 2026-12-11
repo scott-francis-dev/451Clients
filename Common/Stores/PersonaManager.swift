@@ -79,14 +79,14 @@ public class PersonaManager: ObservableObject {
         }
         savePersonas()
         // Delete from both legacy and Secure Enclave storage
-        PrivateKeyStore.deletePrivateKey(for: persona.id)
+        SecureEnclaveKeyStore.deleteKey(for: persona.id)
     }
     
     /// Delete all personas and reset the app state - useful for testing
     public func deleteAllPersonas() {
         // Delete private keys for all personas
         for persona in personas {
-            PrivateKeyStore.deletePrivateKey(for: persona.id)
+            SecureEnclaveKeyStore.deleteKey(for: persona.id)
         }
         // Clear personas array
         personas.removeAll()

@@ -1242,7 +1242,7 @@ struct ConsentSignFlowView: View {
             _ = try await DocumentSignatureService.submitSignature(
                 documentDID: doc.documentId,
                 signerPersonaDID: persona.id,
-                signatureBase64: Data(signature.derRepresentation).base64EncodedString(),
+                signatureBase64: signature.base64EncodedString(),
                 timestamp: timestamp,
                 documentHash: doc.documentHash,
                 signerAnswers: answersJSON,
@@ -1628,7 +1628,7 @@ struct NotarizeDocumentFlowView: View {
 
         do {
             let signature = try SecureEnclaveKeyStore.sign(Data(canonical.utf8), for: notary.id)
-            let signatureB64 = Data(signature.derRepresentation).base64EncodedString()
+            let signatureB64 = signature.base64EncodedString()
 
             var signers: [DocumentMetadata451.SignerMetadata] =
                 [.init(did: notary.id, role: "notary", displayName: notary.name)]
@@ -1721,7 +1721,7 @@ enum PersonaKeyResolver {
         return nil
     }
 
-    /// Verifies a DER P-256 signature over a document hash, accepting both
+    /// Verifies an ML-DSA-65 signature over a document hash, accepting both
     /// conventions in the codebase: signature over the hash STRING's UTF-8,
     /// and signature over the raw hash bytes.
     static func signatureVerifies(publicKeyBase64: String,
@@ -1729,13 +1729,12 @@ enum PersonaKeyResolver {
                                   documentHash: String) -> Bool {
         guard let keyData = Data(base64Encoded: publicKeyBase64),
               let signatureData = Data(base64Encoded: signatureBase64),
-              let key = try? P256.Signing.PublicKey(rawRepresentation: keyData),
-              let signature = try? P256.Signing.ECDSASignature(derRepresentation: signatureData) else {
+              let key = try? MLDSA65.PublicKey(rawRepresentation: keyData) else {
             return false
         }
-        if key.isValidSignature(signature, for: Data(documentHash.utf8)) { return true }
+        if key.isValidSignature(signatureData, for: Data(documentHash.utf8)) { return true }
         if let raw = Data(hexEncoded: documentHash),
-           key.isValidSignature(signature, for: raw) { return true }
+           key.isValidSignature(signatureData, for: raw) { return true }
         return false
     }
 }
@@ -2212,11 +2211,10 @@ struct CredentialVerifyFlowView: View {
     static func verifySeal(publicKeyBase64: String, packageHash: String, signatureBase64: String) -> Bool {
         guard let keyData = Data(base64Encoded: publicKeyBase64),
               let signatureData = Data(base64Encoded: signatureBase64),
-              let key = try? P256.Signing.PublicKey(rawRepresentation: keyData),
-              let signature = try? P256.Signing.ECDSASignature(derRepresentation: signatureData) else {
+              let key = try? MLDSA65.PublicKey(rawRepresentation: keyData) else {
             return false
         }
-        return key.isValidSignature(signature, for: Data(packageHash.utf8))
+        return key.isValidSignature(signatureData, for: Data(packageHash.utf8))
     }
 }
 
@@ -2545,7 +2543,7 @@ struct CredentialComposerView: View {
                 "sealedBy": persona.id,
                 "sealedByName": persona.name,
                 "sealedAt": createdAt,
-                "sealSignature": Data(signature.derRepresentation).base64EncodedString(),
+                "sealSignature": signature.base64EncodedString(),
                 "manifestText": manifest
             ]
 
@@ -2572,7 +2570,7 @@ struct CredentialComposerView: View {
                 personaName: persona.name,
                 manifestText: manifest,
                 packageHash: packageHash,
-                signatureBase64: Data(signature.derRepresentation).base64EncodedString(),
+                signatureBase64: signature.base64EncodedString(),
                 documentId: response.documentId,
                 ledgerProof: response.ledgerProofEntryID,
                 accessCode: response.accessCode,
@@ -2885,7 +2883,7 @@ struct AttestationFlowView: View {
                 personaDID: persona.id,
                 personaName: persona.name,
                 signedAt: signedAt,
-                signatureBase64: Data(signature.derRepresentation).base64EncodedString()
+                signatureBase64: signature.base64EncodedString()
             )
             AttestationStore.shared.append(record)
             await MainActor.run {
@@ -3576,7 +3574,7 @@ struct VerdictSigningView: View {
 
         do {
             let signature = try SecureEnclaveKeyStore.sign(Data(canonical.utf8), for: verifier.id)
-            let signatureB64 = Data(signature.derRepresentation).base64EncodedString()
+            let signatureB64 = signature.base64EncodedString()
 
             var metadata = DocumentMetadata451(
                 id: UUID().uuidString,

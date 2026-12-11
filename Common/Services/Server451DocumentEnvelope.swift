@@ -112,7 +112,7 @@ public enum Server451DocumentEnvelope {
         let message = "451-SUBMIT:\(author.id):\(accessRights.rawValue):\(digest)"
         do {
             let signature = try SecureEnclaveKeyStore.sign(Data(message.utf8), for: author.id)
-            block["submitterSignature"] = Data(signature.derRepresentation).base64EncodedString()
+            block["submitterSignature"] = signature.base64EncodedString()
         } catch {
             throw EnvelopeError.signingFailed(
                 "Could not sign as \(author.id). A document must be signed by its author: \(error)")

@@ -436,9 +436,9 @@ struct MultiPartySigningView: View {
             //
             // A device can only sign as a persona whose key it holds. If this one does not, the
             // co-signer has to sign on their own device; there is no honest local substitute.
-            let privateKey: P256.Signing.PrivateKey
+            let signingKey: any SigningKey
             do {
-                privateKey = try PrivateKeyStore.loadPrivateKey(for: newSignerDID)
+                signingKey = try SecureEnclaveKeyStore.loadSigningKey(for: newSignerDID)
             } catch {
                 await MainActor.run {
                     self.errorMessage = "This device does not hold the private key for \(newSignerDID), so it cannot sign as that persona. That signer must add their signature from the device that holds their key."
@@ -446,10 +446,10 @@ struct MultiPartySigningView: View {
                 return
             }
             // Derived from the key just loaded, so it is that persona's real public key by
-            // construction. rawRepresentation to match how personas are registered
-            // (CreatePersonaView.swift:243) — a different encoding here would fail to verify
-            // against what the chain holds.
-            let publicKey = privateKey.publicKey.rawRepresentation.base64EncodedString()
+            // construction. rawRepresentation to match how personas are registered in
+            // CreatePersonaView — a different encoding here would fail to verify against
+            // what the chain holds.
+            let publicKey = signingKey.signingPublicKey.rawRepresentation.base64EncodedString()
 
             guard let data = documentData else {
                 throw DocumentSigningError.invalidDocumentId
@@ -459,12 +459,11 @@ struct MultiPartySigningView: View {
             // Determine the previous entry ID (either proof or last signature)
             let previousID = signatureEntries.last?.ledgerEntryID ?? uploadResp.ledgerProofEntryID
             
-            let response = try await DocumentSigningService.addSignature(
+            let response = try await DocumentSigningService.addSignatureWithSecureEnclave(
                 documentId: uploadResp.documentId,
                 signerDID: newSignerDID,
                 signerPublicKey: publicKey,
                 documentHash: documentHash,
-                privateKey: privateKey,
                 role: selectedRole,
                 previousEntryID: previousID
             )

@@ -12,7 +12,6 @@ struct DocumentSigningWithPrivateData {
     static func signDocumentWithPrivateInfo(
         documentData: Data,
         persona: PersonaProfile,
-        privateKey: P256.Signing.PrivateKey,
         requiresPrivateData: Bool
     ) async throws -> SignedDocumentPackage {
         
@@ -36,9 +35,10 @@ struct DocumentSigningWithPrivateData {
         // 3. Create document hash for signature
         let documentHash = SHA256.hash(data: documentData)
         
-        // 4. Sign the document
-        let signature = try privateKey.signature(for: documentHash)
-        let signatureBase64 = signature.derRepresentation.base64EncodedString()
+        // 4. Sign the document as the persona, whose ML-DSA-65 key the device holds
+        let signatureBase64 = try SecureEnclaveKeyStore
+            .sign(Data(documentHash), for: persona.dID)
+            .base64EncodedString()
         
         // 5. Create encrypted package if private data is included
         var encryptedPackage: Data? = nil
@@ -340,14 +340,12 @@ extension Digest {
  
  ```swift
  let persona = try await PersonaStore.shared.getPersona(did: "john@example.com")
- let privateKey = try PrivateKeyStore.loadPrivateKey(for: persona.dID)
  let contractData = loadContractPDF()
  
  // Sign with private data (for legal documents)
  let signedPackage = try await DocumentSigningWithPrivateData.signDocumentWithPrivateInfo(
      documentData: contractData,
      persona: persona,
-     privateKey: privateKey,
      requiresPrivateData: true  // This document requires private info
  )
  
@@ -391,7 +389,6 @@ extension Digest {
  let signedPackage = try await DocumentSigningWithPrivateData.signDocumentWithPrivateInfo(
      documentData: willPDF,
      persona: persona,
-     privateKey: privateKey,
      requiresPrivateData: true
  )
  ```
@@ -401,13 +398,11 @@ extension Digest {
  ```swift
  let document = loadSimpleDocument()
  let persona = try await PersonaStore.shared.getPersona(did: "john@example.com")
- let privateKey = try PrivateKeyStore.loadPrivateKey(for: persona.dID)
  
  // Sign without private data (public signature only)
  let signedPackage = try await DocumentSigningWithPrivateData.signDocumentWithPrivateInfo(
      documentData: document,
      persona: persona,
-     privateKey: privateKey,
      requiresPrivateData: false  // No private data needed
  )
  

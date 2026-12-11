@@ -73,7 +73,8 @@ struct VerifiableCredential: Codable, Identifiable, Equatable {
         var created: String             // ISO 8601
         var verificationMethod: String  // e.g. "did:web:hillsborohospital.org#key-1"
         var proofPurpose: String        // "assertionMethod"
-        var jws: String                 // raw ES256 sig over unsigned credential JSON, base64url
+        var algorithm: String           // SignatureAlgorithm raw value, e.g. "ML-DSA-65"
+        var jws: String                 // ML-DSA-65 sig over unsigned credential JSON, base64url
     }
 }
 
@@ -147,15 +148,18 @@ extension VerifiableCredential {
         )
     }
 
-    /// Signs the credential using the issuer's P256 Secure Enclave key.
-    /// Proof jws is a raw (r‖s) 64-byte ES256 signature, base64url-encoded.
+    /// Signs the credential using the issuer's ML-DSA-65 key.
+    ///
+    /// `proof.jws` is the ML-DSA-65 signature over the unsigned credential JSON,
+    /// base64url-encoded — 3,309 bytes, not the 64 an ES256 proof carried. The
+    /// signature is over the payload bytes directly: ML-DSA hashes internally,
+    /// so there is no separate digest step for a verifier to reproduce.
     func signed(
-        using privateKey: P256.Signing.PrivateKey,
+        using signingKey: any SigningKey,
         verificationMethod: String
     ) throws -> VerifiableCredential {
         let payload = try unsignedJSON()
-        let sig = try privateKey.signature(for: SHA256.hash(data: payload))
-        let jwsB64 = Data(sig.rawRepresentation).base64URLEncoded
+        let jwsB64 = try signingKey.signatureBytes(for: payload).base64URLEncoded
 
         var result = self
         result.proof = CredentialProof(
@@ -163,22 +167,23 @@ extension VerifiableCredential {
             created: ISO8601DateFormatter().string(from: Date()),
             verificationMethod: verificationMethod,
             proofPurpose: "assertionMethod",
+            algorithm: signingKey.algorithm.rawValue,
             jws: jwsB64
         )
         return result
     }
 
-    /// Verifies the proof signature against the issuer's P256 public key.
-    func verifySignature(using publicKey: P256.Signing.PublicKey) -> Bool {
+    /// Verifies the proof signature against the issuer's ML-DSA-65 public key.
+    ///
+    /// The declared algorithm is checked rather than inferred: a proof naming
+    /// anything else is rejected outright instead of being fed to an ML-DSA
+    /// verifier that would merely return false for the wrong reason.
+    func verifySignature(using publicKey: MLDSA65.PublicKey) -> Bool {
         guard let proof = proof,
-              let jwsData = Data(base64URLEncoded: proof.jws),
+              proof.algorithm == SignatureAlgorithm.mldsa65.rawValue,
+              let sigData = Data(base64URLEncoded: proof.jws),
               let payload = try? unsignedJSON() else { return false }
-        do {
-            let sig = try P256.Signing.ECDSASignature(rawRepresentation: jwsData)
-            return publicKey.isValidSignature(sig, for: SHA256.hash(data: payload))
-        } catch {
-            return false
-        }
+        return publicKey.isValidSignature(sigData, for: payload)
     }
 }
 

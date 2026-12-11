@@ -219,16 +219,15 @@ struct EditPersonaView: View {
                 debugLog("Canonical UpdateMessage: \(canonicalJSON)")
             }
 
-            // Sign with persona's private key (P-256, DER-encoded ECDSA)
-            let privateKey: P256.Signing.PrivateKey
+            // Sign with the persona's ML-DSA-65 key
+            let signatureBytes: Data
             do {
-                privateKey = try PrivateKeyStore.loadPrivateKey(for: signingDID)
+                signatureBytes = try SecureEnclaveKeyStore.sign(canonicalBytes, for: signingDID)
             } catch {
-                // Fallback: try original id if key was saved under base id locally
-                privateKey = try PrivateKeyStore.loadPrivateKey(for: did)
+                // Fallback: try original id if the key was stored under the base id locally
+                signatureBytes = try SecureEnclaveKeyStore.sign(canonicalBytes, for: did)
             }
-            let signatureDER = try privateKey.signature(for: canonicalBytes).derRepresentation
-            let signatureBase64 = Data(signatureDER).base64EncodedString()
+            let signatureBase64 = signatureBytes.base64EncodedString()
             debugLog("Signature (base64) prefix: \(signatureBase64.prefix(16))… length=\(signatureBase64.count)")
 
             // Build request body
@@ -566,13 +565,9 @@ struct EditPersonaView: View {
         personaManager.deletePersona(personaToDelete)
         print("🗑️ [EditPersona] Deleted persona from PersonaManager: \(personaToDelete.id)")
         
-        // Delete private key if it exists
-        do {
-            try PrivateKeyStore.deletePrivateKey(for: personaToDelete.id)
-            print("🗑️ [EditPersona] Deleted private key for: \(personaToDelete.id)")
-        } catch {
-            print("⚠️ [EditPersona] Failed to delete private key for \(personaToDelete.id): \(error)")
-        }
+        // Delete the persona's keys if they exist
+        SecureEnclaveKeyStore.deleteKey(for: personaToDelete.id)
+        print("🗑️ [EditPersona] Deleted keys for: \(personaToDelete.id)")
         
         // Delete private data if it exists
         do {

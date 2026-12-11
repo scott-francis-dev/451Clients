@@ -86,7 +86,6 @@ extension WalletAPI {
 @available(*, deprecated, message: "Use DocumentSigningService.completeSigningWorkflow() - server handles signing")
 func submitSignedDocumentFlowLegacy(
     documentData: Data,
-    privateKey: P256.Signing.PrivateKey,
     personaDid: String,
     personaPublicKey: String
 ) async throws {

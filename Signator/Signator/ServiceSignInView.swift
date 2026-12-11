@@ -218,7 +218,7 @@ struct ServiceSignInView: View {
         do {
             // Sign using the unified key store (Secure Enclave first, regular key fallback)
             let signature = try SecureEnclaveKeyStore.sign(challengeData, for: persona.id)
-            let signatureBase64 = signature.derRepresentation.base64EncodedString()
+            let signatureBase64 = signature.base64EncodedString()
 
             // POST to the service
             guard let url = URL(string: "\(serviceURL)/api/auth/verify") else {

@@ -238,24 +238,18 @@ struct CreatePersonaView: View {
             return
         }
         
-        // Generate a new keypair for this persona
-        let privateKey = P256.Signing.PrivateKey()
-        let publicKeyRaw = privateKey.publicKey.rawRepresentation
-        
-        // Ensure uncompressed format begins with 0x04 and is 65 bytes if needed
-        let publicKeyUncompressed: Data
-        if publicKeyRaw.count == 65 && publicKeyRaw.first == 0x04 {
-            publicKeyUncompressed = publicKeyRaw
-        } else if publicKeyRaw.count == 64 {
-            publicKeyUncompressed = Data([0x04]) + publicKeyRaw
-        } else {
-            // Fallback to whatever representation exists
-            publicKeyUncompressed = publicKeyRaw
+        // Generate this persona's keypairs in the Secure Enclave, which also
+        // persists them under the DID. ML-DSA and ML-KEM public keys are opaque
+        // byte strings rather than curve points, so there is no SEC1
+        // compressed/uncompressed form left to reconcile.
+        let personaKeys: PersonaPublicKeys
+        do {
+            personaKeys = try SecureEnclaveKeyStore.createKey(for: normalizedDID)
+        } catch {
+            errorMessage = "Could not create a signing key for this persona: \(error.localizedDescription)"
+            return
         }
-        let publicKeyBase64 = publicKeyUncompressed.base64EncodedString()
-        
-        // Persist the private key for this DID
-        try? PrivateKeyStore.savePrivateKey(privateKey, for: normalizedDID)
+        let publicKeyBase64 = personaKeys.signingBase64
         
         // Build lightweight Persona and add it
         let now = ISO8601DateFormatter().string(from: Date())

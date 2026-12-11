@@ -15,7 +15,7 @@ enum DocumentSignatureService {
         documentDID: String,
         signerPersonaDID: String,
         signatureBase64: String,
-        signatureType: String = "P256-ES256",
+        signatureType: String = SignatureAlgorithm.mldsa65.rawValue,
         timestamp: String,
         documentHash: String?,
         signerAnswers: String? = nil,
@@ -1135,15 +1135,15 @@ struct SignDocumentView: View {
             } else {
                 message = "\(documentDID)|\(did)|\(timestamp)"
             }
-            let privateKey = try PrivateKeyStore.loadPrivateKey(for: did)
-            let signature = try privateKey.signature(for: Data(message.utf8))
-            let signatureB64 = Data(signature.derRepresentation).base64EncodedString()
+            let signatureB64 = try SecureEnclaveKeyStore
+                .sign(Data(message.utf8), for: did)
+                .base64EncodedString()
 
             _ = try await DocumentSignatureService.submitSignature(
                 documentDID: documentDID,
                 signerPersonaDID: did,
                 signatureBase64: signatureB64,
-                signatureType: "P256-ES256",
+                signatureType: SignatureAlgorithm.mldsa65.rawValue,
                 timestamp: timestamp,
                 documentHash: documentHash,
                 baseURLString: ServerConfig.baseURL
@@ -2120,12 +2120,15 @@ struct DocumentSigningDetailView: View {
         }
         
         do {
-            ClientLogger.debug(component: LogComponent.documentSigningDetail, "Loading private key from keychain", requestID: requestID)
-            // Get the persona's private key from the Keychain
-            let privateKey = try PrivateKeyStore.loadPrivateKey(for: selectedDID)
+            ClientLogger.debug(component: LogComponent.documentSigningDetail, "Checking for a signing key in the keychain", requestID: requestID)
+            // A device can only sign as a persona whose key it holds.
+            guard SecureEnclaveKeyStore.keyExists(for: selectedDID) else {
+                ClientLogger.error(component: LogComponent.documentSigningDetail, "No signing key held for \(selectedDID)", requestID: requestID)
+                throw SecureEnclaveKeyStoreError.keyNotFound
+            }
             let publicKey = persona.publicKeyBase64
             
-            ClientLogger.info(component: LogComponent.documentSigningDetail, "✅ Private key loaded successfully", requestID: requestID)
+            ClientLogger.info(component: LogComponent.documentSigningDetail, "✅ Signing key present", requestID: requestID)
             ClientLogger.debug(component: LogComponent.documentSigningDetail, "Public key: \(publicKey.prefix(20))...", requestID: requestID)
             
             // Create document hash from the stored hash
@@ -2148,12 +2151,11 @@ struct DocumentSigningDetailView: View {
             // Add signature via the service. Chaining is server-authoritative: the sign route
             // takes previousEntryID from its own head.json (routes.swift:853) and ignores the
             // client's value, so there is nothing meaningful to send.
-            let response = try await DocumentSigningService.addSignature(
+            let response = try await DocumentSigningService.addSignatureWithSecureEnclave(
                 documentId: pendingDocument.documentId,
                 signerDID: selectedDID,
                 signerPublicKey: publicKey,
                 documentHash: documentHashData,
-                privateKey: privateKey,
                 role: role,
                 previousEntryID: nil
             )

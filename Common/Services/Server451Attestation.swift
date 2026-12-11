@@ -204,7 +204,7 @@ public enum Server451Attestation {
         let authorSignature: String
         do {
             let signature = try SecureEnclaveKeyStore.sign(Data(signed.utf8), for: author.id)
-            authorSignature = Data(signature.derRepresentation).base64EncodedString()
+            authorSignature = signature.base64EncodedString()
         } catch {
             throw AttestationError.signingFailed(
                 "as \(author.id). An attestation unsigned by its author records nothing: \(error)")

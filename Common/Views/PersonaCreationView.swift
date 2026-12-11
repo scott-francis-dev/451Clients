@@ -1620,13 +1620,9 @@ struct PersonaCreationView: View {
         // Delete from PersonaManager
         personaManager.deletePersona(activePersona)
         
-        // Delete private key
-        do {
-            try PrivateKeyStore.deletePrivateKey(for: activePersona.id)
-            print("🗑️ [PersonaCreation] Deleted private key for: \(activePersona.id)")
-        } catch {
-            print("⚠️ [PersonaCreation] Failed to delete private key: \(error)")
-        }
+        // Delete the persona's keys
+        SecureEnclaveKeyStore.deleteKey(for: activePersona.id)
+        print("🗑️ [PersonaCreation] Deleted keys for: \(activePersona.id)")
         
         // Delete private data
         do {
@@ -1660,12 +1656,8 @@ struct PersonaCreationView: View {
             personaManager.deletePersona(persona)
             
             // Delete private keys and private data
-            do {
-                try PrivateKeyStore.deletePrivateKey(for: persona.id)
-                print("🗑️ [PersonaCreation] Deleted private key for: \(persona.id)")
-            } catch {
-                print("⚠️ [PersonaCreation] Failed to delete private key for \(persona.id): \(error)")
-            }
+            SecureEnclaveKeyStore.deleteKey(for: persona.id)
+            print("🗑️ [PersonaCreation] Deleted keys for: \(persona.id)")
             
             do {
                 try PrivateDataStore.deletePrivateData(for: persona.id)
@@ -1715,32 +1707,37 @@ struct PersonaCreationView: View {
         print("🆔 [PersonaCreation] Generated DID: \(didToUse)")
         print("🏷️ [PersonaCreation] Handle: \(handleToUse)")
         
-        // 🔐 Generate key in Secure Enclave (private key NEVER leaves hardware)
-        let publicKey: P256.Signing.PublicKey
+        // 🔐 Generate keys in Secure Enclave (private keys NEVER leave hardware)
+        let personaKeys: PersonaPublicKeys
         do {
             // Require biometrics for public personas (higher security)
             let requireBiometrics = isPublicPersona
-            publicKey = try SecureEnclaveKeyStore.createKey(for: didToUse, requireBiometrics: requireBiometrics)
-            print("✅ [PersonaCreation] Created Secure Enclave key (biometrics: \(requireBiometrics))")
+            personaKeys = try SecureEnclaveKeyStore.createKey(for: didToUse, requireBiometrics: requireBiometrics)
+            print("✅ [PersonaCreation] Created Secure Enclave keys (protection: \(personaKeys.protection.rawValue))")
+
+            // On a device `createKey` now refuses rather than returning an ungated
+            // key for a public persona, so reaching here with `.none` means the
+            // simulator — the one sanctioned exception.
+            if requireBiometrics && personaKeys.protection == .none {
+                print("⚠️ [PersonaCreation] \(didToUse) has an UNGATED signing key. Expected "
+                    + "only in the simulator; on a device this path throws.")
+            }
         } catch {
-            print("❌ [PersonaCreation] Failed to create Secure Enclave key: \(error)")
-            self.errorMessage = "Failed to create secure key: \(error.localizedDescription)"
+            print("❌ [PersonaCreation] Failed to create Secure Enclave keys: \(error)")
+            // The store's errors explain the obstacle themselves. Passed through
+            // rather than wrapped in a prefix that would bury the explanation.
+            self.errorMessage = error.localizedDescription
             return
         }
         
-        // Extract public key for sharing
-        let publicKeyRaw = publicKey.rawRepresentation
-        let publicKeyUncompressed: Data
-        if publicKeyRaw.count == 65 && publicKeyRaw.first == 0x04 {
-            publicKeyUncompressed = publicKeyRaw
-        } else if publicKeyRaw.count == 64 {
-            publicKeyUncompressed = Data([0x04]) + publicKeyRaw
-        } else {
-            publicKeyUncompressed = publicKeyRaw
-        }
-        let publicKeyBase64 = publicKeyUncompressed.base64EncodedString()
+        // The two published keys. No SEC1 point normalization: ML-DSA and ML-KEM
+        // public keys are opaque byte strings, not curve points, so there is no
+        // compressed/uncompressed form to reconcile.
+        let publicKeyBase64 = personaKeys.signingBase64
+        let sealingPublicKeyBase64 = personaKeys.sealingBase64
         
-        print("🔑 [PersonaCreation] Public key (safe to share): \(publicKeyBase64.prefix(20))...")
+        print("🔑 [PersonaCreation] Signing key (safe to share): \(publicKeyBase64.prefix(20))...")
+        print("🔑 [PersonaCreation] Sealing key (safe to share): \(sealingPublicKeyBase64.prefix(20))...")
         
         // Build private data structure (will be encrypted locally)
         let hasPrivateData = !givenName.isEmpty || !aliases.isEmpty || !privateEmail.isEmpty ||
@@ -1768,6 +1765,7 @@ struct PersonaCreationView: View {
         
         // Build public metadata (visible to everyone)
         var publicMetadata: [String: String] = ["publicKey": publicKeyBase64]
+        publicMetadata["sealingPublicKey"] = sealingPublicKeyBase64
         publicMetadata["visibility"] = isPublicPersona ? "public" : "private"
         
         // Store handle in metadata, but strip .451.info for server compatibility
@@ -1819,7 +1817,7 @@ struct PersonaCreationView: View {
         
         let verificationMethod = PersonaProfileModel.VerificationMethod(
             id: "\(didToUse)#key-1",
-            type: "EcdsaSecp256r1VerificationKey2019",
+            type: SignatureAlgorithm.mldsa65.verificationMethodType,
             controller: didToUse,
             publicKeyBase64: publicKeyBase64
         )
@@ -1873,6 +1871,7 @@ struct PersonaCreationView: View {
             do {
                 let (serverPersona, warning, results, failures) = try await sendPersonaCreationRequest(persona: persona,
                                                                                                        publicKeyBase64: publicKeyBase64,
+                                                                                                       sealingPublicKeyBase64: sealingPublicKeyBase64,
                                                                                                        personaDID: didToUse)
                 
                 // ═══════════════════════════════════════════════════════════════════
@@ -2534,6 +2533,7 @@ struct PersonaCreationView: View {
     
     private func sendPersonaCreationRequest(persona: PersonaProfileModel,
                                             publicKeyBase64: String,
+                                            sealingPublicKeyBase64: String,
                                             personaDID: String) async throws -> (PersonaProfileModel, String?, [UploadResult], [UploadFailure])
     {
         // ATProtocol approach:
@@ -2557,6 +2557,7 @@ struct PersonaCreationView: View {
         // Build public metadata (don't send private data to server)
         var attributes = persona.metadata ?? [:]
         attributes["publicKey"] = publicKeyBase64
+        attributes["sealingPublicKey"] = sealingPublicKeyBase64
         attributes["didMethod"] = "did:451"  // Mark our DID method
         
         // NOTE: Private data is NOT sent to server
@@ -2662,15 +2663,15 @@ struct PersonaCreationView: View {
         // Use the server's DID for signing, not the client's original DID
         let didForSigning = serverDID
         let signature = try SecureEnclaveKeyStore.sign(canonicalProfileData, for: didForSigning)
-        let signatureBase64 = signature.derRepresentation.base64EncodedString()
+        let signatureBase64 = signature.base64EncodedString()
         print("✅ [PersonaCreation] Signature created in Secure Enclave")
         
 #if DEBUG
         do {
-            if let pkData = Data(base64Encoded: publicKeyBase64) {
-                let pubKey = try P256.Signing.PublicKey(x963Representation: pkData)
-                let sig = try P256.Signing.ECDSASignature(derRepresentation: Data(base64Encoded: signatureBase64)!)
-                let ok = pubKey.isValidSignature(sig, for: canonicalProfileData)
+            if let pkData = Data(base64Encoded: publicKeyBase64),
+               let sigData = Data(base64Encoded: signatureBase64) {
+                let pubKey = try MLDSA65.PublicKey(rawRepresentation: pkData)
+                let ok = pubKey.isValidSignature(sigData, for: canonicalProfileData)
                 print("[PersonaCreation] Local signature verify (server-canonical): \(ok)")
             } else {
                 print("[PersonaCreation] Failed to decode publicKeyBase64 for local verify")

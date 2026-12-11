@@ -665,7 +665,7 @@ public struct DocumentSigningService {
         // 🔐 Sign with Secure Enclave (private key never exposed)
         print("🔐 [DocumentSigning] Signing with Secure Enclave for: \(signerDID)")
         let signature = try SecureEnclaveKeyStore.sign(documentHash, for: signerDID)
-        let signatureBase64 = signature.derRepresentation.base64EncodedString()
+        let signatureBase64 = signature.base64EncodedString()
         print("✅ [DocumentSigning] Signature created in Secure Enclave")
         
         // Build signing request
@@ -735,15 +735,14 @@ public struct DocumentSigningService {
         signerDID: String,
         signerPublicKey: String,
         documentHash: Data,
-        privateKey: P256.Signing.PrivateKey,
         role: SignerRole,
         previousEntryID: String?
     ) async throws -> SignatureResponse {
         let baseURL = URL(string: ServerConfig.baseURL)!
         
-        // Sign the document hash
-        let signature = try privateKey.signature(for: documentHash)
-        let signatureBase64 = signature.derRepresentation.base64EncodedString()
+        // Sign the document hash as the signer persona
+        let signature = try SecureEnclaveKeyStore.sign(documentHash, for: signerDID)
+        let signatureBase64 = signature.base64EncodedString()
         
         // Build signing request
         let signRequest = SignatureRequest(

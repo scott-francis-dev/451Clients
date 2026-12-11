@@ -326,11 +326,11 @@ private struct GrantAccessSheet: View {
                 validForYears: validYears
             )
 
-            // Load the admin's P256 private key
-            let privateKey = try PrivateKeyStore.loadPrivateKey(for: adminPersona.id)
+            // The admin's ML-DSA-65 signing key, Enclave-resident where available
+            let signingKey = try SecureEnclaveKeyStore.loadSigningKey(for: adminPersona.id)
 
             // Sign the VC
-            let signedVC = try vc.signed(using: privateKey, verificationMethod: verificationMethod)
+            let signedVC = try vc.signed(using: signingKey, verificationMethod: verificationMethod)
 
             // Post to S451 (anchors to blockchain, pushes APNs to subject)
             try await InstitutionAPIService.issueVC(signedVC, adminPersona: adminPersona)
@@ -366,9 +366,9 @@ enum InstitutionAPIService {
         let message = "admin-list|\(institutionDomain)|\(adminPersona.id)|\(timestamp)"
         let sigB64: String
         do {
-            let key = try PrivateKeyStore.loadPrivateKey(for: adminPersona.id)
-            let sig = try key.signature(for: SHA256.hash(data: Data(message.utf8)))
-            sigB64 = Data(sig.derRepresentation).base64EncodedString()
+            sigB64 = try SecureEnclaveKeyStore
+                .sign(Data(message.utf8), for: adminPersona.id)
+                .base64EncodedString()
         } catch {
             throw error
         }

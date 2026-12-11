@@ -1,8 +1,9 @@
 // DomainClaimView.swift
 // Signator
 //
-// Proves that an existing persona controls an internet domain, via a signed
-// nonce published as a DNS TXT record.
+// Proves that an existing persona controls an internet domain: the server's
+// one-time token is published as a DNS TXT record, and the persona's signature
+// over that token travels to the server directly.
 //
 // This runs *after* the persona is created, and it has to: the server issues the
 // nonce against the persona's on-chain public key, so there is nothing to sign
@@ -10,8 +11,15 @@
 // exists. The pre-creation wizard therefore only collects the domain; proof
 // happens here.
 //
-// Flow: claim (server issues nonce) → sign nonce with the persona key →
-//       user publishes the signature as TXT → verify (server reads it back).
+// Flow: claim (server issues nonce) → user publishes the nonce as TXT →
+//       verify (server reads the record back, and checks the signature sent with it).
+//
+// The signature used to be the TXT value itself. An ML-DSA-65 signature is 3,309
+// bytes — about 4,400 base64 characters, which needs roughly eighteen chained
+// 255-byte TXT strings and is past what DNS provider forms accept or anyone will
+// paste by hand. So the two proofs travel separately: DNS carries the short token
+// and shows domain control, the API carries the signature and shows persona
+// control, and the token binds them to each other.
 
 import SwiftUI
 import CryptoKit
@@ -38,6 +46,16 @@ private struct DomainClaimStartResponse: Decodable {
 
 private struct DomainClaimVerifyRequest: Encodable {
     let claimToken: String
+    /// Base64 ML-DSA-65 signature over `canonicalClaimMessage`. Sent here rather
+    /// than published in DNS; see the note in the file header.
+    let personaSignature: String
+}
+
+/// What the persona signs, and what the server must reconstruct byte-for-byte.
+/// The nonce ties the signature to the record the user actually published, so a
+/// signature for one domain cannot be replayed for another.
+private func canonicalClaimMessage(personaDID: String, domain: String, nonce: String) -> Data {
+    Data("451-DOMAIN-CLAIM-V2:\(personaDID):\(domain):\(nonce)".utf8)
 }
 
 private struct DomainClaimVerifyResponse: Decodable {
@@ -70,8 +88,11 @@ struct DomainClaimView: View {
     @State private var domainInput: String = ""
     @State private var phase: Phase = .collecting
     @State private var claim: DomainClaimStartResponse?
-    /// The DER signature over the nonce, base64 — this is the TXT record's value.
+    /// The TXT record's value: the server's one-time token, short enough to paste.
     @State private var recordValue: String = ""
+    /// Base64 ML-DSA-65 signature over the canonical claim message, held until
+    /// verify sends it. Never published in DNS.
+    @State private var personaSignature: String = ""
     @State private var errorMessage: String?
     @State private var copied: String?
 
@@ -199,7 +220,7 @@ struct DomainClaimView: View {
                     .strokeBorder(Color.indigo.opacity(0.2), lineWidth: 1)
             )
 
-            Text("The value is a signature over a one-time challenge, so it is safe to publish — and it only works for this persona.")
+            Text("The value is a one-time challenge, so it is safe to publish — and it only proves this domain for this persona.")
                 .font(.caption).foregroundColor(.secondary)
 
             if let expires = friendlyExpiry(claim.expiresAt) {
@@ -306,13 +327,21 @@ struct DomainClaimView: View {
                 body: DomainClaimStartRequest(personaDID: persona.id, domain: domain)
             )
 
-            // The TXT value is a signature over the nonce, not the nonce itself.
-            // P-256 ECDSA, DER, base64 — matching the server's verifier.
-            let signature = try SecureEnclaveKeyStore.sign(Data(response.nonce.utf8), for: persona.id)
+            // The TXT value is the server's token. The signature proves the
+            // persona separately, over a message that includes that token.
+            let signature = try SecureEnclaveKeyStore.sign(
+                canonicalClaimMessage(
+                    personaDID: persona.id,
+                    domain: domain,
+                    nonce: response.nonce
+                ),
+                for: persona.id
+            )
 
             await MainActor.run {
                 claim = response
-                recordValue = signature.derRepresentation.base64EncodedString()
+                recordValue = response.nonce
+                personaSignature = signature.base64EncodedString()
                 phase = .awaitingRecord
             }
         } catch {
@@ -331,7 +360,10 @@ struct DomainClaimView: View {
         do {
             let _: DomainClaimVerifyResponse = try await post(
                 path: "/api/persona/domain/verify",
-                body: DomainClaimVerifyRequest(claimToken: claim.claimToken)
+                body: DomainClaimVerifyRequest(
+                    claimToken: claim.claimToken,
+                    personaSignature: personaSignature
+                )
             )
             await MainActor.run { phase = .verified }
         } catch {

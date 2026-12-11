@@ -246,7 +246,7 @@ struct PersonaDebugView: View {
         let exists = SecureEnclaveKeyStore.keyExists(for: did)
         
         if exists {
-            PrivateKeyStore.deletePrivateKey(for: did)
+            SecureEnclaveKeyStore.deleteKey(for: did)
             recoveryStatus = "✅ Deleted Secure Enclave key for: \(did)"
         } else {
             recoveryStatus = "⚠️ No key found for: \(did)"

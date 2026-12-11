@@ -643,17 +643,18 @@ struct RealDocumentSigningView: View {
             // proved nothing about the persona — a signing button that did not sign as the
             // persona. If the key is absent this throws rather than inventing one: a
             // signature nobody can attribute is worse than a refusal.
-            let privateKey = try PrivateKeyStore.loadPrivateKey(for: persona.id)
+            guard SecureEnclaveKeyStore.keyExists(for: persona.id) else {
+                throw SecureEnclaveKeyStoreError.keyNotFound
+            }
             let publicKey = persona.publicKeyBase64
 
             let documentHash = Data(SHA256.hash(data: data))
             
-            let response = try await DocumentSigningService.addSignature(
+            let response = try await DocumentSigningService.addSignatureWithSecureEnclave(
                 documentId: document.documentId,
                 signerDID: persona.id,
                 signerPublicKey: publicKey,
                 documentHash: documentHash,
-                privateKey: privateKey,
                 role: role,
                 // Chaining is server-authoritative: POST /api/document/:id/sign takes
                 // previousEntryID from its own head.json (routes.swift:853) and ignores whatever

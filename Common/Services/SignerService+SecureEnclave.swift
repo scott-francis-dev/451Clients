@@ -12,7 +12,7 @@ extension SignerService {
     
     /// Signs document data using Secure Enclave key
     /// Returns (documentHash, documentSignature)
-    static func signDocumentWithSecureEnclave(data: Data, personaDid: String) throws -> (Data, P256.Signing.ECDSASignature) {
+    static func signDocumentWithSecureEnclave(data: Data, personaDid: String) throws -> (Data, Data) {
         // Hash the document
         let hash = SHA256.hash(data: data)
         let hashData = Data(hash)
@@ -24,7 +24,7 @@ extension SignerService {
     }
     
     /// Signs a hash using Secure Enclave key
-    static func signHashWithSecureEnclave(hash: Data, personaDid: String) throws -> P256.Signing.ECDSASignature {
+    static func signHashWithSecureEnclave(hash: Data, personaDid: String) throws -> Data {
         return try SecureEnclaveKeyStore.sign(hash, for: personaDid)
     }
 }

@@ -422,7 +422,7 @@ struct DomainDelegationView: View {
                 label: effectiveLabel,
                 issuedAt: issuedAt,
                 expiresAt: expiresAt,
-                ownerSignature: signature.derRepresentation.base64EncodedString(),
+                ownerSignature: signature.base64EncodedString(),
                 storageEndpoint: wantsStorage ? trimmedEndpoint : nil,
                 storagePrefix: wantsStorage && !trimmedPrefix.isEmpty ? trimmedPrefix : nil,
                 storageQuotaMB: wantsStorage ? storageQuotaMB : nil

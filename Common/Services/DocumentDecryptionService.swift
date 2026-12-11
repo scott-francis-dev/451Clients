@@ -6,18 +6,23 @@
 //
 //  ── The scheme ─────────────────────────────────────────────────────────────────────────
 //
-//  Standard ECIES, mirroring `DocumentEncryptionService` on the server. One ephemeral P-256
-//  key pair per document; for each named viewer, an ECDH agreement between that ephemeral key
-//  and the viewer's public key, HKDF to a wrapping key, and the document key sealed under it
+//  Post-quantum KEM-then-wrap, mirroring `DocumentEncryptionService` on the server. For each
+//  named viewer the server encapsulates to that viewer's published ML-KEM-768 key, runs HKDF
+//  over the resulting shared secret to a wrapping key, and seals the document key under it
 //  with ChaCha20-Poly1305.
 //
-//      shared      = ECDH(viewerPrivate, ephemeralPublic)
-//      wrappingKey = HKDF-SHA256(shared, salt: <did>, info: "451-document-key-wrap-v1", 32)
+//      shared      = ML-KEM-768.decapsulate(encapsulations[did])
+//      wrappingKey = HKDF-SHA256(shared, salt: <did>, info: "451-document-key-wrap-v2", 32)
 //      documentKey = ChaChaPoly.open(wrappedKeys[did], using: wrappingKey)
 //      plaintext   = ChaChaPoly.open(storedBody, using: documentKey)
 //
 //  The DID is the HKDF salt, so a sealed key is bound to one viewer and is not transferable
 //  even if one viewer's blob is substituted for another's.
+//
+//  Note the shape change from the P-256 ECIES scheme this replaces. ECDH let one ephemeral
+//  public key serve every viewer; a KEM does not. Encapsulation is per-recipient, so there is
+//  one ciphertext per viewer rather than one ephemeral key per document, and `encapsulations`
+//  replaces the old single `ephemeralPublicKey`.
 //
 //  Stored bodies are `nonce ‖ ciphertext ‖ tag` — 12 bytes, then the body, then 16 — which is
 //  exactly CryptoKit's `ChaChaPoly.SealedBox.combined` layout. The wrapped key blobs are in
@@ -32,13 +37,17 @@
 //  vectors from the server's implementation or one live publish-and-open against explore.
 //  Until then treat "the tests pass" as internal consistency only.
 //
-//  ── What is not wired, and why it cannot be yet ────────────────────────────────────────
+//  ── Why this can now be called with a persona's key ───────────────────────────────────
 //
-//  Nothing here can be called with a persona's key. See `viewerAgreementKey` below: personas
-//  hold `SecureEnclave.P256.Signing.PrivateKey`, which cannot perform ECDH, and the private
-//  half never leaves the Enclave to be reinterpreted. This service therefore takes a
-//  `P256.KeyAgreement.PrivateKey` and leaves the question of where one comes from to whoever
-//  resolves that.
+//  It previously could not. The old scheme sealed to the P-256 key a persona published for
+//  signatures, on the reasoning that the same curve point also serves for ECDH — which holds
+//  for a software key but not for an Enclave signing key, whose private half never leaves the
+//  hardware to be reinterpreted. So a document sealed to a persona could not be opened on the
+//  device holding that persona, and it failed on real hardware while working in the simulator.
+//
+//  Personas now hold a dedicated `SecureEnclave.MLKEM768.PrivateKey` alongside their signing
+//  key, and decapsulation runs inside the Enclave. `open(_:as:)` resolves it from the key
+//  store, so a viewer needs nothing but their own DID.
 //
 
 import Foundation
@@ -47,9 +56,11 @@ import CryptoKit
 public enum DocumentDecryptionService {
 
     /// Matches `DocumentEncryptionService.algorithmIdentifier` on the server.
-    public static let algorithmIdentifier = "ECIES-P256-HKDF-SHA256+ChaCha20-Poly1305"
+    public static let algorithmIdentifier = "MLKEM768-HKDF-SHA256+ChaCha20-Poly1305"
 
-    private static let hkdfInfo = Data("451-document-key-wrap-v1".utf8)
+    /// Bumped to v2 with the move off ECDH: the same label over a different shared-secret
+    /// construction would let a v1 and a v2 implementation derive silently different keys.
+    private static let hkdfInfo = Data("451-document-key-wrap-v2".utf8)
     private static let nonceLength = 12
     private static let tagLength = 16
 
@@ -78,24 +89,31 @@ public enum DocumentDecryptionService {
         public let body: Data
         /// DID → base64 of the wrapped document key, in ChaChaPoly combined form.
         public let wrappedKeys: [String: String]
-        /// Base64 of the per-document ephemeral public key. X9.63 from the server; raw is
-        /// accepted too, since personas publish keys in both forms.
-        public let ephemeralPublicKeyBase64: String
+        /// DID → base64 of the ML-KEM-768 ciphertext encapsulated to that viewer's sealing
+        /// key. One per viewer, not one per document: see the note in the file header.
+        public let encapsulations: [String: String]
 
-        public init(body: Data, wrappedKeys: [String: String], ephemeralPublicKeyBase64: String) {
+        public init(body: Data, wrappedKeys: [String: String], encapsulations: [String: String]) {
             self.body = body
             self.wrappedKeys = wrappedKeys
-            self.ephemeralPublicKeyBase64 = ephemeralPublicKeyBase64
+            self.encapsulations = encapsulations
         }
     }
 
     // MARK: - Opening
 
-    /// Recovers the plaintext for `did`, using that viewer's own key-agreement private key.
+    /// Recovers the plaintext for `did`, resolving that persona's sealing key from the
+    /// key store. This is the call a viewer makes; it needs nothing but their own DID.
+    public static func open(_ sealed: SealedDocument, as did: String) throws -> Data {
+        try open(sealed, as: did, using: try SecureEnclaveKeyStore.loadSealingKey(for: did))
+    }
+
+    /// Recovers the plaintext for `did`, using that viewer's own sealing private key.
+    /// Takes the key explicitly so the scheme can be exercised against fixed vectors.
     public static func open(
         _ sealed: SealedDocument,
         as did: String,
-        using viewerPrivateKey: P256.KeyAgreement.PrivateKey
+        using viewerPrivateKey: any SealingKey
     ) throws -> Data {
         let documentKey = try unwrapDocumentKey(
             from: sealed,
@@ -135,7 +153,7 @@ public enum DocumentDecryptionService {
     static func unwrapDocumentKey(
         from sealed: SealedDocument,
         as did: String,
-        using viewerPrivateKey: P256.KeyAgreement.PrivateKey
+        using viewerPrivateKey: any SealingKey
     ) throws -> SymmetricKey {
         guard let wrappedBase64 = sealed.wrappedKeys[did] else {
             throw DecryptionError.notAViewer(did)
@@ -144,15 +162,30 @@ public enum DocumentDecryptionService {
             throw DecryptionError.malformed("wrapped key for \(did) is not base64")
         }
 
-        let ephemeral = try ephemeralPublicKey(from: sealed.ephemeralPublicKeyBase64)
-        let shared = try viewerPrivateKey.sharedSecretFromKeyAgreement(with: ephemeral)
+        // A viewer with a wrapped key but no encapsulation is a malformed payload rather than
+        // a non-viewer: the publisher named them, then failed to seal to them.
+        guard let encapsulatedBase64 = sealed.encapsulations[did] else {
+            throw DecryptionError.malformed(
+                "\(did) has a wrapped key but no ML-KEM encapsulation")
+        }
+        guard let encapsulated = Data(base64Encoded: encapsulatedBase64) else {
+            throw DecryptionError.malformed("encapsulation for \(did) is not base64")
+        }
+
+        let shared: SymmetricKey
+        do {
+            shared = try viewerPrivateKey.sharedSecret(fromEncapsulated: encapsulated)
+        } catch {
+            throw DecryptionError.wrongKey(
+                "The ML-KEM ciphertext for \(did) did not decapsulate")
+        }
 
         // The DID is the salt. Binding it here is what stops one viewer's wrapped key being
         // opened as another's.
-        let wrappingKey = shared.hkdfDerivedSymmetricKey(
-            using: SHA256.self,
+        let wrappingKey = HKDF<SHA256>.deriveKey(
+            inputKeyMaterial: shared,
             salt: Data(did.utf8),
-            sharedInfo: hkdfInfo,
+            info: hkdfInfo,
             outputByteCount: 32
         )
 
@@ -171,43 +204,33 @@ public enum DocumentDecryptionService {
         return SymmetricKey(data: keyBytes)
     }
 
-    /// The server sends X9.63 (65 bytes, `0x04`-prefixed); raw (64 bytes) is accepted too
-    /// because both forms appear in this system and rejecting one reads as a missing document
-    /// rather than an encoding disagreement.
-    static func ephemeralPublicKey(from base64: String) throws -> P256.KeyAgreement.PublicKey {
+    /// A viewer's published sealing key, as it appears in the persona record.
+    static func sealingPublicKey(from base64: String) throws -> MLKEM768.PublicKey {
         guard let data = Data(base64Encoded: base64) else {
-            throw DecryptionError.malformed("ephemeral public key is not base64")
+            throw DecryptionError.malformed("sealing public key is not base64")
         }
-        if let key = try? P256.KeyAgreement.PublicKey(x963Representation: data) { return key }
-        if let key = try? P256.KeyAgreement.PublicKey(rawRepresentation: data) { return key }
-        throw DecryptionError.malformed(
-            "ephemeral public key is \(data.count) bytes and is neither X9.63 nor raw P-256")
+        guard let key = try? MLKEM768.PublicKey(rawRepresentation: data) else {
+            throw DecryptionError.malformed(
+                "sealing public key is \(data.count) bytes, not an ML-KEM-768 public key")
+        }
+        return key
     }
 
-    // MARK: - The key a viewer would need
+    // MARK: - The key a viewer needs
 
-    /// Why no persona can call `open` yet.
+    /// Whether a persona holds a key that can open documents sealed to it.
     ///
-    /// The server seals to the P-256 public key a persona publishes, on the stated reasoning
-    /// that "personas publish a P-256 key used for signatures; the same curve point serves for
-    /// ECDH". That holds for a software key — the same scalar can be reinterpreted. It does not
-    /// hold here.
+    /// This was `false` for the whole life of the P-256 scheme, and not by oversight: the
+    /// server sealed to the key a persona published for signatures, on the reasoning that the
+    /// same curve point also serves for ECDH. That holds for a software key, whose scalar can
+    /// be reinterpreted, and not for an Enclave signing key, whose private half never leaves
+    /// the hardware. The failure landed the wrong way round — it worked in the simulator and
+    /// failed on real devices.
     ///
-    /// `SecureEnclaveKeyStore.createKey` makes a `SecureEnclave.P256.Signing.PrivateKey`.
-    /// CryptoKit models Enclave signing and key-agreement keys as separate types, only the
-    /// latter has `sharedSecretFromKeyAgreement(with:)`, and the private half never leaves the
-    /// Enclave to be reinterpreted as the other. So a document sealed to a persona's published
-    /// signing key cannot be opened on the device that holds that persona.
-    ///
-    /// The failure distribution is the bad way round: `SecureEnclaveKeyStore` falls back to a
-    /// software `P256.Signing.PrivateKey` on the simulator and when the Enclave is
-    /// unavailable, and a software key *can* be reinterpreted for agreement. So this would
-    /// work in the simulator and fail on real hardware.
-    ///
-    /// Resolving it is a protocol question, not a client fix — the likely shape is a second,
-    /// key-agreement keypair per persona (`SecureEnclave.P256.KeyAgreement.PrivateKey`, which
-    /// the Enclave does support), published alongside the signing key so the server knows which
-    /// to seal to. That changes persona creation and the persona record, so it needs agreeing
-    /// before it is built.
-    public static var personaKeysCanDecrypt: Bool { false }
+    /// Personas now hold a dedicated `SecureEnclave.MLKEM768.PrivateKey` created alongside the
+    /// signing key, so the capability is real rather than asserted. Checked per persona because
+    /// one created before the post-quantum migration has no sealing key at all.
+    public static func personaKeysCanDecrypt(_ did: String) -> Bool {
+        SecureEnclaveKeyStore.sealingKeyExists(for: did)
+    }
 }

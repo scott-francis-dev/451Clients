@@ -17,16 +17,15 @@ struct SignerService {
         return Data(hash)
     }
     
-    /// Signs the given hash using the user's private key.
-    static func signHash(hash: Data, privateKey: P256.Signing.PrivateKey) throws -> Data {
-        let signature = try privateKey.signature(for: hash)
-        return signature.derRepresentation
+    /// Signs the given hash as a persona. The device must hold that persona's key.
+    static func signHash(hash: Data, personaId: String) throws -> Data {
+        try SecureEnclaveKeyStore.sign(hash, for: personaId)
     }
     
-    /// Signs raw document data.
-    static func signDocument(data: Data, privateKey: P256.Signing.PrivateKey) throws -> (hash: Data, signature: Data) {
+    /// Signs raw document data as a persona.
+    static func signDocument(data: Data, personaId: String) throws -> (hash: Data, signature: Data) {
         let hash = hashDocument(data: data)
-        let signature = try signHash(hash: hash, privateKey: privateKey)
+        let signature = try signHash(hash: hash, personaId: personaId)
         return (hash, signature)
     }
     
