@@ -63,6 +63,18 @@ struct RelatedArticlesPanel: View {
                         Text("corpus unavailable")
                             .font(.caption)
                             .foregroundStyle(.tertiary)
+                    case .notInstalled:
+                        // The layout this pane will have is settled now, with the slot empty and
+                        // saying so. Nothing is redesigned when the index lands — the rows arrive
+                        // in a column that already exists.
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("No research index installed.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            Text("Concepts are being read on this device. Papers appear here once an index is downloaded.")
+                                .font(.caption2)
+                                .foregroundStyle(.tertiary)
+                        }
                     case .empty:
                         Text("Nothing near this yet.")
                             .font(.caption)

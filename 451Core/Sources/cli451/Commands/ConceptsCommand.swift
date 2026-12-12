@@ -162,10 +162,11 @@ struct ConceptsCommand: ParsableCommand {
         if let pack {
             return try SQLiteConceptStore(url: URL(fileURLWithPath: pack))
         }
-        guard let store = SQLiteConceptStore.bundled() else {
+        guard let store = SQLiteConceptStore.resolved() else {
             throw ValidationError("""
-                No concept pack in this build and no --pack given.
-                Fetch one with Scripts/fetch-concept-pack.sh, or build one with packbuild.
+                No concept pack installed, none in this build, and no --pack given.
+                Install one with ConceptPackStore.install(from:), fetch one with
+                Scripts/fetch-concept-pack.sh, or build one with packbuild.
                 """)
         }
         return store

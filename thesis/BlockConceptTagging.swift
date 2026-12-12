@@ -68,17 +68,23 @@ protocol ConceptPinRendering: AnyObject {
 @MainActor
 final class BlockConceptTagging: ObservableObject {
 
-    /// The bundled pack, opened once for the whole app. Nil means this build ships without one
-    /// and tagging is off — every entry point below checks and does nothing.
+    /// The pack, opened once for the whole app — a downloaded one if the user has installed one,
+    /// otherwise whatever this build shipped with. Nil means tagging is off, and every entry
+    /// point below checks and does nothing.
     private static let sharedStore: SQLiteConceptStore? = {
-        let store = SQLiteConceptStore.bundled()
+        let store = SQLiteConceptStore.resolved()
         if store == nil {
-            let url = SQLiteConceptStore.bundledPackURL()
-            ConceptTagLog.log(url == nil
-                ? "TAGGING OFF — no concept pack in the app bundle."
-                : "TAGGING OFF — pack found (\(url!.lastPathComponent)) but failed to open.")
+            // Three different states, and they need three different messages: nothing to open,
+            // versus a file that would not open. The second is the one worth chasing.
+            let candidates = ConceptPackStore.candidates()
+            ConceptTagLog.log(candidates.isEmpty
+                ? "TAGGING OFF — no concept pack installed and none in the app bundle."
+                : "TAGGING OFF — \(candidates.count) pack(s) found "
+                    + "(\(candidates.map(\.lastPathComponent).joined(separator: ", "))) "
+                    + "but none opened. See the rejection logged above.")
         } else {
-            ConceptTagLog.log("Concept pack opened — tagging is on.")
+            let source = ConceptPackStore.installedPack() == nil ? "bundled" : "installed"
+            ConceptTagLog.log("Concept pack opened (\(source)) — tagging is on.")
         }
         return store
     }()

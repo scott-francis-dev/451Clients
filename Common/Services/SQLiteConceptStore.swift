@@ -164,9 +164,37 @@ public final class SQLiteConceptStore: ConceptStore, @unchecked Sendable {
     /// Opens the bundled pack. Returns nil when this build ships without one, which is a
     /// legitimate configuration — the pack is 63 MB and a build that does not tag concepts has no
     /// reason to carry it. Callers treat a nil store as "concept tagging is off", not as an error.
+    ///
+    /// Prefer `resolved()`. This stays because it is the bundle half of that search, and because
+    /// a test that wants specifically the shipped pack should be able to ask for it.
     public static func bundled() -> SQLiteConceptStore? {
         guard let url = bundledPackURL() else { return nil }
         return try? SQLiteConceptStore(url: url)
+    }
+
+    /// Opens the best available pack: a downloaded one if present, otherwise whatever the build
+    /// shipped with. This is what call sites should use.
+    ///
+    /// An installed pack wins so a download can supersede a stale bundled pack without a new
+    /// build — the reason the pack is becoming a download at all. A *corrupt* installed pack does
+    /// not win: `candidates()` is tried in order and a file that fails to open falls through to
+    /// the next, so a bad download degrades to the shipped floor instead of taking tagging down
+    /// with it.
+    ///
+    /// Still nil-returning, and that contract does not change. Nil means tagging is off, which is
+    /// a state the editor already renders honestly rather than a failure to report.
+    public static func resolved() -> SQLiteConceptStore? {
+        for url in ConceptPackStore.candidates() {
+            do {
+                return try SQLiteConceptStore(url: url)
+            } catch {
+                // Named, because the silent version of this is the bug the stamp check exists to
+                // prevent: a pack that opens but matches nothing looks like a sparse corpus.
+                print("⚠️ [SQLiteConceptStore] rejected pack at \(url.path): \(error)")
+                continue
+            }
+        }
+        return nil
     }
 
     deinit {

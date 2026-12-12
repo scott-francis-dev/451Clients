@@ -28,7 +28,7 @@ final class WritingHorizonEngine {
     }
 
     private var provider: (() -> Snapshot?)?
-    private let store = SQLiteConceptStore.bundled()
+    private let store = SQLiteConceptStore.resolved()
     private let service = ConceptContextService()
 
     /// Recency-window calibration, per WRITING_HORIZONS.md (decided 2026-09-25).
@@ -367,7 +367,17 @@ final class WritingHorizonEngine {
         ConceptTrail.shared.noteServerCall()
         relatedTask = Task { [weak self] in
             do {
-                let items = try await ConceptContextService().related(to: qids)
+                // An installed research index answers first, and entity-only: the QIDs this
+                // device resolved go out, the author's prose does not. Nil means no index is
+                // installed, which is not a failure — fall through to the corpus route, which is
+                // what works today.
+                let items: [RelatedArticle]
+                if let fromIndex = try await ResearchIndexProvider.relatedArticles(near: qids) {
+                    items = fromIndex
+                    ConceptTagLog.log("horizons: \(items.count) related from the local index")
+                } else {
+                    items = try await ConceptContextService().related(to: qids)
+                }
                 guard !Task.isCancelled else { return }
                 self?.relatedCache[key] = items
                 ConceptTrail.shared.setRelated(items, status: items.isEmpty ? .empty : .loaded)
@@ -375,7 +385,13 @@ final class WritingHorizonEngine {
             } catch {
                 guard !Task.isCancelled else { return }
                 self?.relatedCooldown[key] = Date().addingTimeInterval(20)
-                ConceptTrail.shared.setRelated([], status: .unavailable)
+                // Two different silences, reported as two different states. With no index
+                // installed and no corpus answering, there is nothing on this device that could
+                // have answered — which the reader should be told, rather than being shown an
+                // empty column that looks like "nothing is near your work".
+                let status: ConceptTrail.ContextStatus =
+                    ResearchIndexProvider.isInstalled ? .unavailable : .notInstalled
+                ConceptTrail.shared.setRelated([], status: status)
                 ConceptTrail.shared.noteServerResult(success: false)
                 ConceptTagLog.log("horizons: related fetch failed: \(error.localizedDescription)")
             }

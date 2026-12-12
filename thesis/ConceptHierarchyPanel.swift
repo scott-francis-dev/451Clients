@@ -71,6 +71,13 @@ final class ConceptTrail: ObservableObject {
 
     enum ContextStatus {
         case idle, loading, loaded, empty, unavailable
+        /// No research index is installed on this device, and the corpus service did not answer
+        /// either. Distinct from `.unavailable` (something to ask, which failed) and from
+        /// `.empty` (something answered, with nothing) because those three ask the reader to do
+        /// three different things — wait, retry, or install. Same reasoning as
+        /// `BlockConceptTagging`'s "TAGGING OFF" message: a missing substrate is a state to
+        /// admit, not an empty list to render.
+        case notInstalled
     }
 
     /// The server-call truth light: steady blue marks the spot where the corpus gets called,
@@ -326,6 +333,10 @@ private struct ContextSection: View {
                 .foregroundStyle(.tertiary)
         case .unavailable:
             Text("corpus unavailable")
+                .font(.caption)
+                .foregroundStyle(.tertiary)
+        case .notInstalled:
+            Text("no research index installed")
                 .font(.caption)
                 .foregroundStyle(.tertiary)
         case .loaded:
