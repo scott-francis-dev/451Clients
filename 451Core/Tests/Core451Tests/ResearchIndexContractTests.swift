@@ -25,7 +25,7 @@ final class ResearchIndexContractTests: XCTestCase {
     /// `["claim", 0.21, "abstract", 0.44]` array would be a hostile format to meet it with.
     func testTierKeyedDictionariesEncodeAsJSONObjects() throws {
         let evaluation = Evaluation(
-            tierDistances: [.claim: 0.21, .abstract: 0.44],
+            tierMatches: [.claim: .hamming(42, bits: 384), .abstract: .cosine(0.91)],
             entityOverlap: EntityOverlap(shared: [EntityID(qid: "Q11660")]),
             citations: nil,
             rank: 0.83
@@ -35,11 +35,51 @@ final class ResearchIndexContractTests: XCTestCase {
         encoder.outputFormatting = .sortedKeys
         let json = try XCTUnwrap(String(data: try encoder.encode(evaluation), encoding: .utf8))
 
-        XCTAssertTrue(json.contains("\"tierDistances\":{\"abstract\":0.44,\"claim\":0.21}"), json)
+        // Tier names as object keys, each holding a TierMatch object — a struct value must not
+        // break the CodingKeyRepresentable handling.
+        XCTAssertTrue(json.contains("\"tierMatches\":{\"abstract\":{"), json)
+        XCTAssertTrue(json.contains("\"claim\":{"), json)
 
         let back = try JSONDecoder().decode(Evaluation.self, from: Data(json.utf8))
-        XCTAssertEqual(back.tierDistances[.claim], 0.21)
-        XCTAssertEqual(back.bestDistance, 0.21)
+        XCTAssertEqual(back.tierMatches[.claim]?.metric, .hamming)
+        XCTAssertEqual(back.tierMatches[.claim]?.rawValue, 42)
+        XCTAssertEqual(back.tierMatches[.abstract]?.metric, .cosine)
+    }
+
+    /// The defect that motivated `TierMatch`: Hamming is 0…384 and lower-is-nearer, cosine is
+    /// −1…1 and higher-is-nearer, and a single "distance" field compared with `min()` returned
+    /// the cosine and called it nearest. A Hamming of 42 over 384 bits is similarity 0.891; a
+    /// cosine of 0.91 is 0.955. The claim tier is the closer *raw* hit on its own scale and the
+    /// abstract tier is genuinely nearer once both are normalised — the point being that the
+    /// comparison is only meaningful after normalisation, which is what the old shape could not
+    /// express.
+    func testMixedMetricsAreComparableOnlyThroughSimilarity() {
+        let hamming = TierMatch.hamming(42, bits: 384)
+        let cosine = TierMatch.cosine(0.91)
+
+        XCTAssertEqual(hamming.similarity, 1.0 - 42.0 / 384.0, accuracy: 1e-12)
+        XCTAssertEqual(cosine.similarity, 0.955, accuracy: 1e-12)
+
+        // Raw values are on different scales and must never be compared directly.
+        XCTAssertGreaterThan(hamming.rawValue, cosine.rawValue)
+        XCTAssertLessThan(hamming.similarity, cosine.similarity)
+
+        let evaluation = Evaluation(
+            tierMatches: [.claim: hamming, .abstract: cosine],
+            entityOverlap: EntityOverlap(shared: []),
+            rank: 0.5
+        )
+        XCTAssertEqual(evaluation.bestMatch?.tier, .abstract)
+        XCTAssertEqual(evaluation.bestSimilarity, cosine.similarity)
+
+        // A perfect binary hit outranks any cosine, which the old min() could never report.
+        let exact = Evaluation(
+            tierMatches: [.claim: .hamming(0, bits: 384), .abstract: cosine],
+            entityOverlap: EntityOverlap(shared: []),
+            rank: 0.5
+        )
+        XCTAssertEqual(exact.bestMatch?.tier, .claim)
+        XCTAssertEqual(exact.bestSimilarity, 1.0)
     }
 
     /// Same for the per-corpus, per-tier capability map, which is two dictionary levels deep.
@@ -49,6 +89,8 @@ final class ResearchIndexContractTests: XCTestCase {
             dimension: 384,
             quantization: "binary",
             pooling: "cls+l2",
+            int8Scale: nil,
+            bitOrder: .msbFirst,
             vectorCount: 9_450_000
         )
         let capabilities = IndexCapabilities(
@@ -72,10 +114,24 @@ final class ResearchIndexContractTests: XCTestCase {
     /// string wrapper and not a closed enum: the brief has news arriving later and third parties
     /// running their own pipelines.
     func testUnknownCorpusDecodesInsteadOfFailing() throws {
-        let json = #"{"corpus":"patents","native":"US123456"}"#
+        let json = #"{"did":"did:451:0f9c","corpus":"patents","native":"US123456"}"#
         let id = try JSONDecoder().decode(ResultID.self, from: Data(json.utf8))
         XCTAssertEqual(id.corpus.rawValue, "patents")
         XCTAssertEqual(id.native, "US123456")
+    }
+
+    /// 5,988 built Wikipedia documents carry no native id. The address must still work, and two
+    /// readings of the same document — one with its native id resolved, one without — must be the
+    /// same result to a Set and to SwiftUI's ForEach.
+    func testADocumentWithNoNativeIdIsStillAddressable() throws {
+        let json = #"{"did":"did:451:abc123","corpus":"wikipedia"}"#
+        let id = try JSONDecoder().decode(ResultID.self, from: Data(json.utf8))
+        XCTAssertNil(id.native)
+        XCTAssertEqual(id.did, "did:451:abc123")
+
+        let withNative = ResultID(did: "did:451:abc123", corpus: .wikipedia, native: "Q42")
+        XCTAssertEqual(id, withNative, "identity must be the DID alone")
+        XCTAssertEqual(Set([id, withNative]).count, 1)
     }
 
     /// A query vector from the wrong model is refused rather than scored. Every distance it
@@ -86,15 +142,20 @@ final class ResearchIndexContractTests: XCTestCase {
             dimension: 384,
             quantization: "binary",
             pooling: "cls+l2",
+            bitOrder: .msbFirst,
             vectorCount: 1
         )
-        let right = QueryVector(values: [], model: "BAAI/bge-small-en-v1.5", dimension: 384)
-        let wrongModel = QueryVector(values: [], model: "all-MiniLM-L6-v2", dimension: 384)
-        let wrongDimension = QueryVector(values: [], model: "BAAI/bge-small-en-v1.5", dimension: 768)
+        let right = QueryVector(values: [], model: "BAAI/bge-small-en-v1.5", dimension: 384, pooling: "cls+l2")
+        let wrongModel = QueryVector(values: [], model: "all-MiniLM-L6-v2", dimension: 384, pooling: "cls+l2")
+        let wrongDimension = QueryVector(values: [], model: "BAAI/bge-small-en-v1.5", dimension: 768, pooling: "cls+l2")
+        // The case dimension agreement cannot catch: two 384-dim models on the same shortlist,
+        // one pooling on CLS and one on the token mean.
+        let wrongPooling = QueryVector(values: [], model: "BAAI/bge-small-en-v1.5", dimension: 384, pooling: "mean+l2")
 
         XCTAssertTrue(stamp.accepts(right))
         XCTAssertFalse(stamp.accepts(wrongModel))
         XCTAssertFalse(stamp.accepts(wrongDimension))
+        XCTAssertFalse(stamp.accepts(wrongPooling))
     }
 
     // MARK: - Nil means "not measured"
@@ -131,17 +192,17 @@ final class ResearchIndexContractTests: XCTestCase {
     /// would lose which signal found it.
     func testOneResultCanCarryTwoMatchedTiers() {
         let result = IndexResult(
-            id: ResultID(corpus: .arxiv, native: "2601.00001"),
+            id: ResultID(did: "did:451:a1", corpus: .arxiv, native: "2601.00001"),
             matchedTiers: [.claim, .abstract],
             title: "A paper",
             evaluation: Evaluation(
-                tierDistances: [.claim: 0.19, .abstract: 0.37],
+                tierMatches: [.claim: .cosine(0.81), .abstract: .cosine(0.63)],
                 entityOverlap: EntityOverlap(shared: []),
                 rank: 0.9
             )
         )
         XCTAssertEqual(result.matchedTiers, [.claim, .abstract])
-        XCTAssertEqual(result.evaluation.bestDistance, 0.19)
+        XCTAssertEqual(result.evaluation.bestMatch?.tier, .claim)
     }
 
     // MARK: - The provider's nil-versus-empty contract
@@ -159,20 +220,20 @@ final class ResearchIndexContractTests: XCTestCase {
     /// on-device model involved.
     func testResultMapsOntoARelatedArticleWithTheClaimAsSummary() {
         let result = IndexResult(
-            id: ResultID(corpus: .arxiv, native: "2601.00002"),
+            id: ResultID(did: "did:451:a2", corpus: .arxiv, native: "2601.00002"),
             matchedTiers: [.claim],
             title: "Attention is all you need, again",
             claim: ClaimSpan(text: "We show that a linear attention variant matches softmax."),
             url: URL(string: "https://arxiv.org/abs/2601.00002"),
             evaluation: Evaluation(
-                tierDistances: [.claim: 0.12],
+                tierMatches: [.claim: .cosine(0.88)],
                 entityOverlap: EntityOverlap(shared: [EntityID(qid: "Q11660")]),
                 rank: 0.91
             )
         )
 
         let article = RelatedArticle(indexResult: result)
-        XCTAssertEqual(article.id, "arxiv/2601.00002")
+        XCTAssertEqual(article.id, "did:451:a2")
         XCTAssertEqual(article.summary, "We show that a linear attention variant matches softmax.")
         XCTAssertEqual(article.source, "arxiv")
         XCTAssertEqual(article.score, 0.91)

@@ -65,17 +65,39 @@ public struct Corpus: RawRepresentable, Codable, Hashable, Sendable, CustomStrin
     public static let caselaw = Corpus("caselaw")
 }
 
-/// A result's address. The native id is the corpus's own — an arXiv id, a PMID, a docket number —
-/// kept verbatim rather than renumbered, so a result can always be traced to its source without
-/// a mapping table.
+/// A result's address.
+///
+/// **`did` is the identity; `native` is a courtesy.** That is the reverse of this type's first
+/// draft, and a measurement settled it: 5,988 of 7,113,590 built Wikipedia documents carry no
+/// Wikidata QID, and the projector keys those on title rather than dropping them. A title is not
+/// stable across a rename, so a required native id would have to be either a lie or absent — and
+/// the type could express neither.
+///
+/// Every document in the corpus has a `did:451:<uuid>`: derived, present without exception,
+/// stable across rebuilds, and the corpus's own primary key. So that is the address.
+///
+/// `native` stays because it is what a reader recognises — "arXiv:2601.00002" means something to
+/// a person and a UUID does not — and because it is what an outbound link is built from. It is
+/// display and provenance, never identity.
 public struct ResultID: Codable, Hashable, Sendable {
+    /// `did:451:<uuid>`. The identity.
+    public let did: String
     public let corpus: Corpus
-    public let native: String
+    /// The corpus's own id where one exists — an arXiv id, a PMID, a docket number — kept
+    /// verbatim rather than renumbered. Nil for a document the corpus could only key on title.
+    public let native: String?
 
-    public init(corpus: Corpus, native: String) {
+    public init(did: String, corpus: Corpus, native: String? = nil) {
+        self.did = did
         self.corpus = corpus
         self.native = native
     }
+
+    /// Identity is the DID alone. Synthesised conformance would fold `native` in, and then the
+    /// same document fetched twice — once with its arXiv id resolved, once without — would be two
+    /// different results to `Set`, to a dictionary, and to SwiftUI's `ForEach`.
+    public static func == (lhs: ResultID, rhs: ResultID) -> Bool { lhs.did == rhs.did }
+    public func hash(into hasher: inout Hasher) { hasher.combine(did) }
 }
 
 /// A Wikidata Q-number. The join layer across every corpus.
@@ -125,16 +147,35 @@ public struct CollectionStamp: Codable, Hashable, Sendable {
     /// "binary" | "int8" | "float32".
     public let quantization: String
     /// How vectors were pooled and normalised — e.g. "cls+l2". Carried because two builds of the
-    /// same model with different pooling are not comparable.
+    /// same model with different pooling are not comparable. Not hypothetical: bge-small-en-v1.5
+    /// pools on CLS and gte-small pools on the token mean, and both are 384-dimensional, so
+    /// dimension agreement proves nothing on its own.
     public let pooling: String
+    /// The divisor an int8 collection was quantised with — 127.0 in the current build. Nil for
+    /// any other quantisation.
+    public let int8Scale: Double?
+    /// Which end of each byte the first component sits in, for a binary collection. Nil for any
+    /// other quantisation.
+    ///
+    /// Carried because getting it wrong is **undetectable by smoke test**: Hamming distances over
+    /// reversed-order 384-bit vectors still land in the plausible 150–230 band, so the index
+    /// looks like it works and fails every retrieval.
+    public let bitOrder: BitOrder?
     public let vectorCount: Int
     public let builtAt: Date?
+
+    public enum BitOrder: String, Codable, Sendable {
+        case msbFirst
+        case lsbFirst
+    }
 
     public init(
         embeddingModel: String,
         dimension: Int,
         quantization: String,
         pooling: String,
+        int8Scale: Double? = nil,
+        bitOrder: BitOrder? = nil,
         vectorCount: Int,
         builtAt: Date? = nil
     ) {
@@ -142,14 +183,22 @@ public struct CollectionStamp: Codable, Hashable, Sendable {
         self.dimension = dimension
         self.quantization = quantization
         self.pooling = pooling
+        self.int8Scale = int8Scale
+        self.bitOrder = bitOrder
         self.vectorCount = vectorCount
         self.builtAt = builtAt
     }
 
     /// Whether a query vector can be compared against this collection at all. A mismatch is not
     /// a worse query, it is a meaningless one: every distance comes back plausible and wrong.
+    ///
+    /// Pooling is compared, not just model and dimension. The stamp documented pooling as fatal
+    /// and then this method ignored it, which made the field decorative — the exact shape of bug
+    /// the stamp exists to catch.
     public func accepts(_ vector: QueryVector) -> Bool {
-        vector.model == embeddingModel && vector.dimension == dimension
+        vector.model == embeddingModel
+            && vector.dimension == dimension
+            && vector.pooling == pooling
     }
 }
 
@@ -173,11 +222,16 @@ public struct QueryVector: Codable, Sendable {
     public let values: [Float]
     public let model: String
     public let dimension: Int
+    /// Must match the collection's `pooling`. Two 384-dimensional models from the same shortlist
+    /// — bge-small on CLS, gte-small on the token mean — are interchangeable to every check that
+    /// compares only model name and dimension, and produce silently incomparable vectors.
+    public let pooling: String
 
-    public init(values: [Float], model: String, dimension: Int) {
+    public init(values: [Float], model: String, dimension: Int, pooling: String) {
         self.values = values
         self.model = model
         self.dimension = dimension
+        self.pooling = pooling
     }
 }
 
@@ -305,13 +359,76 @@ public struct CitationSignal: Codable, Sendable {
     }
 }
 
+/// How near one tier's vector came, in a form that can actually be compared.
+///
+/// This replaces a bare `[IndexTier: Double]` named "distance", and the reason is a defect rather
+/// than a preference. The two quantisations in this system measure with opposite polarity on
+/// incommensurate scales:
+///
+///     binary   Hamming over 384 sign bits    0…384, integer    LOWER is nearer
+///     int8     dot product, L2-normalised    −1…1              HIGHER is nearer
+///
+/// One `Double` cannot hold both, and the convenience accessor over it took `min()` — so given a
+/// Hamming of 42 and a cosine of 0.91 it returned 0.91 and called it the nearest. Worse, the
+/// metric is **not inferable from the tier**: every tier exists in both quantisations, which is
+/// the whole point of searching binary and reranking int8. So the metric has to travel with the
+/// number.
+///
+/// `similarity` is the only rankable field: normalised to 0…1, higher is nearer, whatever
+/// produced it. `rawValue` keeps what was actually measured, for display and for debugging a
+/// ranker.
+public struct TierMatch: Codable, Hashable, Sendable {
+    public enum Metric: String, Codable, Sendable {
+        /// Bit distance over sign bits. Lower is nearer.
+        case hamming
+        /// Dot product over L2-normalised vectors. Higher is nearer.
+        case cosine
+    }
+
+    /// 0…1, higher is nearer. The only field anything may sort by.
+    public let similarity: Double
+    /// What was measured, in its own units — a Hamming count, or a dot product.
+    public let rawValue: Double
+    public let metric: Metric
+    /// Which quantisation produced it, since one tier is searched in both.
+    public let quantization: String
+
+    public init(similarity: Double, rawValue: Double, metric: Metric, quantization: String) {
+        self.similarity = similarity
+        self.rawValue = rawValue
+        self.metric = metric
+        self.quantization = quantization
+    }
+
+    /// Builds a match from a Hamming distance, normalising against the vector width so the
+    /// result is comparable with a cosine match.
+    public static func hamming(_ distance: Int, bits: Int) -> TierMatch {
+        TierMatch(
+            similarity: bits > 0 ? 1.0 - (Double(distance) / Double(bits)) : 0,
+            rawValue: Double(distance),
+            metric: .hamming,
+            quantization: "binary"
+        )
+    }
+
+    /// Builds a match from a dot product over L2-normalised vectors, mapping −1…1 onto 0…1.
+    public static func cosine(_ dot: Double) -> TierMatch {
+        TierMatch(
+            similarity: (dot + 1) / 2,
+            rawValue: dot,
+            metric: .cosine,
+            quantization: "int8"
+        )
+    }
+}
+
 /// Everything known about why this result is here, carried with the result.
 public struct Evaluation: Codable, Sendable {
-    /// Distance per tier that matched. A paper can be hit by its claim vector and its abstract
-    /// vector at different distances, and which one fired is meaningful — so this is a map rather
-    /// than one number. Empty for an entity-only match, which is a real case: a result can match
-    /// purely on shared Q-numbers with no semantic hit at all.
-    public let tierDistances: [IndexTier: Double]
+    /// Per tier that matched. A paper can be hit by its claim vector and its abstract vector at
+    /// different nearnesses, and which one fired is meaningful — so this is a map rather than one
+    /// number. Empty for an entity-only match, which is a real case: a result can match purely on
+    /// shared Q-numbers with no vector hit at all.
+    public let tierMatches: [IndexTier: TierMatch]
     public let entityOverlap: EntityOverlap
     public let citations: CitationSignal?
     /// The fused score the index actually ordered by. Exposed so a caller can see that the
@@ -320,19 +437,28 @@ public struct Evaluation: Codable, Sendable {
     public let rank: Double
 
     public init(
-        tierDistances: [IndexTier: Double] = [:],
+        tierMatches: [IndexTier: TierMatch] = [:],
         entityOverlap: EntityOverlap,
         citations: CitationSignal? = nil,
         rank: Double
     ) {
-        self.tierDistances = tierDistances
+        self.tierMatches = tierMatches
         self.entityOverlap = entityOverlap
         self.citations = citations
         self.rank = rank
     }
 
-    /// The nearest tier hit, for a face that wants one number.
-    public var bestDistance: Double? { tierDistances.values.min() }
+    /// The nearest tier hit, for a face that wants one number. Compares `similarity`, which is
+    /// the only field on which "nearest" is well defined across metrics — the predecessor of this
+    /// property took `min()` over mixed Hamming and cosine values and was wrong whenever both
+    /// fired.
+    public var bestMatch: (tier: IndexTier, match: TierMatch)? {
+        tierMatches.max { $0.value.similarity < $1.value.similarity }
+            .map { (tier: $0.key, match: $0.value) }
+    }
+
+    /// The nearest tier's normalised similarity, 0…1.
+    public var bestSimilarity: Double? { bestMatch?.match.similarity }
 }
 
 public struct IndexResult: Codable, Sendable, Identifiable {
@@ -516,6 +642,17 @@ public struct IndexCapabilities: Codable, Sendable {
 
     public func installedTiers(for corpus: Corpus) -> Set<IndexTier> {
         Set(collections[corpus]?.keys ?? [:].keys)
+    }
+
+    /// Which corpora carry a given tier — "who has a claim tier", asked at least as often as
+    /// "what does arXiv have".
+    ///
+    /// A computed accessor rather than a second keying of `collections`, because corpus is the
+    /// unit that actually arrives and gets deleted: a download installs a corpus, and a tier is
+    /// a thing a corpus has. Keying tier-first would make the storage shape disagree with the
+    /// packaging shape to save a dictionary walk over at most a handful of corpora.
+    public func corpora(withTier tier: IndexTier) -> Set<Corpus> {
+        Set(collections.filter { $0.value.keys.contains(tier) }.keys)
     }
 
     public var isEmpty: Bool { collections.isEmpty }

@@ -106,7 +106,10 @@ extension RelatedArticle {
     /// case for the claim tier stated in one assignment.
     init(indexResult result: IndexResult) {
         self.init(
-            id: "\(result.id.corpus)/\(result.id.native)",
+            // The DID, because it is the only identifier every document has — 5,988 Wikipedia
+            // articles carry no native id at all. A row keyed on an interpolated Optional would
+            // read "arxiv/nil" and, worse, collide for every such article.
+            id: result.id.did,
             title: result.title,
             summary: result.claim?.text,
             source: result.id.corpus.rawValue,
