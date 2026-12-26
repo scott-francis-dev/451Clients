@@ -20,10 +20,10 @@ import Foundation
 public actor Publish451Client {
     public let baseURL: URL
     public let did: String
-    private let signingKey: () throws -> any SigningKey
-    private let sealingKey: () throws -> any SealingKey
+    let signingKey: () throws -> any SigningKey
+    let sealingKey: () throws -> any SealingKey
     private let session: URLSession
-    private let now: () -> Date
+    let now: () -> Date
     private var token: (value: String, expires: Date)?
 
     /// `signingKey` and `sealingKey` are asked for when needed, not held: on a device the signing
@@ -84,16 +84,30 @@ public actor Publish451Client {
         try await send("GET", "/api/signing/requests/\(id)")
     }
 
-    /// Fetches, verifies and decrypts a request (SIGNING.md §3.6). Throws
-    /// `documentMismatch` rather than return a document that isn't the one named.
+    /// Fetches, verifies and decrypts a request or a publish (SIGNING.md §3.6). Throws
+    /// `documentMismatch` rather than return a document that isn't the one named. A `world`
+    /// publish isn't sealed: its title and description are its open metadata.
     public func open(_ id: String) async throws -> Publish451.OpenedRequest {
         let view = try await request(id)
         let record = view.record
         guard record.manifest.id == id else { throw Publish451.Failure.malformed("asked for \(id), got \(record.manifest.id)") }
         try await verifyAuthor(record)
+        if record.manifest.isWorld {
+            let document = try await download(view.files.content)
+            let actual = Publish451.RequestSealer.documentHash(document)
+            guard actual == record.manifest.documentHash else {
+                throw Publish451.Failure.documentMismatch(expected: record.manifest.documentHash, actual: actual)
+            }
+            let md = record.manifest.metadata ?? [:]
+            return Publish451.OpenedRequest(record: record, document: document,
+                                            meta: .init(title: md["title"] ?? "", note: md["description"] ?? ""))
+        }
+        guard let metaLink = view.files.meta, let keyLink = view.files.key else {
+            throw Publish451.Failure.malformed("\(id) is sealed, and its meta or key link is missing")
+        }
         async let content = download(view.files.content)
-        async let meta = download(view.files.meta)
-        async let key = download(view.files.key)
+        async let meta = download(metaLink)
+        async let key = download(keyLink)
         return try Publish451.RequestSealer.open(record, content: try await content, meta: try await meta,
                                                 key: try await key, as: did, using: try sealingKey())
     }

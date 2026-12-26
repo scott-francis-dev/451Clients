@@ -152,6 +152,24 @@ extension Publish451 {
         public var createdAt: String
         public var expiresAt: String
 
+        // A publish (PUBLISHING.md §3) also carries these. All absent for a signing request, so a
+        // request's canonical bytes, and every hash and signature over them, are as they were.
+
+        /// `publish`, or absent for a signing request.
+        public var kind: String?
+        /// `world` (public once complete) or `named` (sealed to its roster).
+        public var audience: String?
+        /// `public` for `world`, `private` for `named`.
+        public var accessrights: String?
+        /// `451`: the server keeps it.
+        public var custody: String?
+        /// Named personas who may read a `named` document without signing it.
+        public var readers: [String]?
+        /// A `world` document's open metadata (`title`, `description`, ...).
+        public var metadata: [String: String]?
+        /// A `world` document's Wikidata concepts (`Q42`).
+        public var concepts: [String]?
+
         public init(id: String, author: String, documentHash: String, contentType: String, size: Int,
                     signers: [SignerEntry], createdAt: String, expiresAt: String) {
             self.v = 1
@@ -165,9 +183,34 @@ extension Publish451 {
             self.expiresAt = expiresAt
         }
 
+        /// A publish. `world` is `public`; `named` is `private`.
+        public static func publish(id: String, author: String, documentHash: String, contentType: String, size: Int,
+                                   audience: Audience, signers: [SignerEntry], readers: [String]? = nil,
+                                   metadata: [String: String]? = nil, concepts: [String]? = nil,
+                                   createdAt: String, expiresAt: String) -> Manifest {
+            var m = Manifest(id: id, author: author, documentHash: documentHash, contentType: contentType, size: size,
+                             signers: signers, createdAt: createdAt, expiresAt: expiresAt)
+            m.kind = Publish451.publishKind
+            m.audience = audience.rawValue
+            m.accessrights = audience == .world ? "public" : "private"
+            m.custody = "451"
+            m.readers = readers
+            m.metadata = metadata
+            m.concepts = concepts
+            return m
+        }
+
+        public var isPublish: Bool { kind == Publish451.publishKind }
+        public var isWorld: Bool { isPublish && audience == Audience.world.rawValue }
+        /// The author, the signers and a publish's named readers: everyone with a sealed key.
+        public var roster: [String] { [author] + signers.map(\.did) + (readers ?? []) }
+
         public func canonical() throws -> Data { try CanonicalJSON.encode(self) }
-        /// `451-REQUEST-V1`: the author's signature.
-        public func requestMessage() throws -> Data { Data("451-REQUEST-V1\n".utf8) + (try canonical()) }
+        /// The author's signature: `451-REQUEST-V1` for a request, `451-PUBLISH-V1` for a publish,
+        /// so neither passes for the other.
+        public func requestMessage() throws -> Data {
+            Data((isPublish ? "451-PUBLISH-V1\n" : "451-REQUEST-V1\n").utf8) + (try canonical())
+        }
         /// Hex SHA-256 of the canonical manifest, which every signer's signature names.
         public func hash() throws -> String { sha256Hex(try canonical()) }
         public func role(of did: String) -> String? { signers.first { $0.did == did }?.role }
@@ -240,22 +283,34 @@ extension Publish451 {
         public var declines: [DeclineRecord]
         public var completedAt: String?
         public var ledger: LedgerRef?
+        /// A published document's revocation by its author. Final.
+        public var revocation: Revocation?
+        /// Where the revocation is on the ledger.
+        public var revocationLedger: LedgerRef?
 
+        public var isRevoked: Bool { revocation != nil }
         public var isDeclined: Bool { !declines.isEmpty }
         public var isComplete: Bool { completedAt != nil }
         public func hasSigned(_ did: String) -> Bool { signatures.contains { $0.did == did } }
     }
 
-    /// `GET /api/signing/requests/:id`: the record and short-lived links to the sealed files.
+    /// `GET /api/signing/requests/:id` (or `/api/publish/documents/:id`): the record and
+    /// short-lived links to its files.
     public struct RequestView: Codable {
         public struct Files: Codable {
+            /// Sealed; for a `world` publish, the plaintext.
             public let content: String
-            public let meta: String
-            /// The caller's own sealed key.
-            public let key: String
+            /// Absent for a `world` publish, whose metadata is open.
+            public let meta: String?
+            /// The caller's own sealed key. Absent for a `world` publish.
+            public let key: String?
         }
         public let record: RequestRecord
         public let files: Files
+        /// Where a `world` publish is public, once it is.
+        public let publicURL: String?
+        /// The document's access code, once its author has asked for one.
+        public let accessCode: String?
     }
 
     /// One row of the inbox.
@@ -267,6 +322,8 @@ extension Publish451 {
             public let declinedAt: String?
         }
         public let id: String
+        /// `publish`, or absent for a signing request.
+        public let kind: String?
         public let author: String
         public let documentHash: String
         public let contentType: String
