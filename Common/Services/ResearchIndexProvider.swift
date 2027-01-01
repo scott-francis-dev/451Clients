@@ -66,27 +66,28 @@ public enum ResearchIndexProvider {
 
     // MARK: - The sidebar's question, asked of the index
 
-    /// Articles near a set of concepts, shaped for the existing right-sidebar panel.
+    /// Articles near a set of concepts and the text around them, shaped for the existing
+    /// right-sidebar panel.
     ///
-    /// Entity-only: the caller passes QIDs the on-device pack already resolved, and no sentence
-    /// and no vector leave this function. That is what makes this callable today — it needs the
-    /// entity half of the index and none of the embedding half — and it is also the privacy-safe
-    /// shape, since nothing about the author's prose is transmitted.
+    /// `window` is the recency window — the author's last paragraphs. It is handed to the index as
+    /// `.sentence`, and what happens to it is the index's to say: a local index embeds it in
+    /// process; `RemoteResearchIndex` embeds it on this device and sends only the vector, and
+    /// refuses rather than send the text when it has no embedder. Without a window the query is
+    /// entity-only, which an index may not serve yet (the remote one doesn't, and says so).
     ///
     /// Returns nil when no index is installed, which the caller must render differently from an
     /// empty array. An empty array means the index was asked and had nothing.
     public static func relatedArticles(
         near qids: [String],
+        window: String? = nil,
         limit: Int = 10
     ) async throws -> [RelatedArticle]? {
         guard let index = current else { return nil }
-        guard !qids.isEmpty else { return [] }
+        let text = window?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard !qids.isEmpty || !text.isEmpty else { return [] }
 
-        // `.sentence("")` would be a lie — there is no sentence here. The entity-only query is a
-        // first-class case in the contract: an empty payload vector is not required, because the
-        // index may match on QIDs alone.
         let query = IndexQuery(
-            payload: .sentence(""),
+            payload: .sentence(text),
             entities: qids.map { EntityID(qid: $0) },
             tiers: [.claim],
             limit: limit

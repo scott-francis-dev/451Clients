@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		B61BF44E2FEAF21600F58A8C /* BigInt in Frameworks */ = {isa = PBXBuildFile; productRef = B61BF44D2FEAF21600F58A8C /* BigInt */; };
 		B6BD6A242FC70BB100007593 /* RichTextKit in Frameworks */ = {isa = PBXBuildFile; productRef = B6BD6A232FC70BB100007593 /* RichTextKit */; };
+		C0000E510000000000000001 /* Embed451 in Frameworks */ = {isa = PBXBuildFile; productRef = C0000E510000000000000002 /* Embed451 */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -133,6 +134,7 @@
 			files = (
 				B61BF44E2FEAF21600F58A8C /* BigInt in Frameworks */,
 				B6BD6A242FC70BB100007593 /* RichTextKit in Frameworks */,
+				C0000E510000000000000001 /* Embed451 in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -255,6 +257,7 @@
 			packageProductDependencies = (
 				B6BD6A232FC70BB100007593 /* RichTextKit */,
 				B61BF44D2FEAF21600F58A8C /* BigInt */,
+				C0000E510000000000000002 /* Embed451 */,
 			);
 			productName = wordsmatter;
 			productReference = 86A28B5D2E6EFB5800C25AF1 /* thesis.app */;
@@ -342,6 +345,7 @@
 			packageReferences = (
 				B67581A82FC70B1500104D92 /* XCRemoteSwiftPackageReference "RichTextKit" */,
 				B61BF44C2FEAF21600F58A8C /* XCRemoteSwiftPackageReference "BigInt" */,
+				C0000E510000000000000003 /* XCLocalSwiftPackageReference "../Server451" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 86A28B5E2E6EFB5800C25AF1 /* Products */;
@@ -600,6 +604,7 @@
 		86A28B7F2E6EFB5B00C25AF1 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) EMBED451";
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = thesis/thesis.entitlements;
@@ -610,6 +615,7 @@
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_PREVIEWS = YES;
+				ENABLE_OUTGOING_NETWORK_CONNECTIONS = YES;
 				ENABLE_USER_SELECTED_FILES = readonly;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = thesis;
@@ -648,6 +654,7 @@
 		86A28B802E6EFB5B00C25AF1 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) EMBED451";
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = thesis/thesis.entitlements;
@@ -658,6 +665,7 @@
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_PREVIEWS = YES;
+				ENABLE_OUTGOING_NETWORK_CONNECTIONS = YES;
 				ENABLE_USER_SELECTED_FILES = readonly;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = thesis;
@@ -884,6 +892,13 @@
 		};
 /* End XCConfigurationList section */
 
+/* Begin XCLocalSwiftPackageReference section */
+		C0000E510000000000000003 /* XCLocalSwiftPackageReference "../Server451" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = ../Server451;
+		};
+/* End XCLocalSwiftPackageReference section */
+
 /* Begin XCRemoteSwiftPackageReference section */
 		B61BF44C2FEAF21600F58A8C /* XCRemoteSwiftPackageReference "BigInt" */ = {
 			isa = XCRemoteSwiftPackageReference;
@@ -913,6 +928,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = B67581A82FC70B1500104D92 /* XCRemoteSwiftPackageReference "RichTextKit" */;
 			productName = RichTextKit;
+		};
+		C0000E510000000000000002 /* Embed451 */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = C0000E510000000000000003 /* XCLocalSwiftPackageReference "../Server451" */;
+			productName = Embed451;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

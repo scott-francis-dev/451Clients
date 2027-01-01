@@ -96,7 +96,8 @@ final class WritingHorizonEngine {
         if let primary {
             ConceptTagLog.log("horizons: recency \(recency.count) → primary \(primary.qid) \"\(primary.label)\" (\(primary.posture == .deepening ? "deepening" : "new thread"))")
             fetchContext(for: primary)
-            fetchRelated(for: primary, recency: recency)
+            fetchRelated(for: primary, recency: recency,
+                         window: recencyText(latest: latest, snapshot: snapshot))
         } else {
             ConceptTagLog.log("horizons: recency \(recency.count) concept(s) but no candidate cleared depth ≥ 2 — no primary")
             ConceptTrail.shared.setContext([], status: .idle)
@@ -211,6 +212,30 @@ final class WritingHorizonEngine {
 
         var seen = Set<String>()
         return qids.filter { seen.insert($0).inserted }
+    }
+
+    /// The recency window's text, for the research index: the same span `recencyQids` reads —
+    /// the active block back to the window start, reaching into earlier text blocks while the
+    /// word floor is unmet. Cut at 2,000 characters from the caret end: the model reads 512
+    /// tokens, and the nearest words are the ones that matter.
+    private func recencyText(
+        latest: (text: String, caret: Int, decorations: [ConceptDecoration]),
+        snapshot: Snapshot
+    ) -> String {
+        let window = windowStart(in: latest.text, caret: latest.caret)
+        let units = Array(latest.text.utf16)
+        let caret = min(max(latest.caret, 0), units.count)
+        var parts = [String(decoding: units[min(window.start, caret)..<caret], as: UTF16.self)]
+        if window.words < wordFloor,
+           let activeIndex = snapshot.blocks.firstIndex(where: { $0.id == snapshot.activeBlockId }) {
+            var words = window.words
+            for block in snapshot.blocks[..<activeIndex].reversed() {
+                guard words < wordFloor, case .text(_, let content) = block else { continue }
+                parts.insert(content.string, at: 0)
+                words += content.string.split(whereSeparator: \.isWhitespace).count
+            }
+        }
+        return String(parts.joined(separator: "\n").suffix(2_000))
     }
 
     /// UTF-16 offset where the recency window begins, and the words it holds: walk paragraph
@@ -346,7 +371,7 @@ final class WritingHorizonEngine {
     /// Articles near the discussion: keyed by the primary concept plus the recency window's top
     /// concepts, so the server sees the discussion, not just its headline. Same pacing rules as
     /// the context leg, same truth light.
-    private func fetchRelated(for primary: ConceptTrail.Primary, recency: [String]) {
+    private func fetchRelated(for primary: ConceptTrail.Primary, recency: [String], window: String) {
         let qids = ([primary.qid] + recency.prefix(4)).reduce(into: [String]()) {
             if !$0.contains($1) { $0.append($1) }
         }
@@ -367,12 +392,13 @@ final class WritingHorizonEngine {
         ConceptTrail.shared.noteServerCall()
         relatedTask = Task { [weak self] in
             do {
-                // An installed research index answers first, and entity-only: the QIDs this
-                // device resolved go out, the author's prose does not. Nil means no index is
+                // An installed research index answers first, from the concepts and the recency
+                // window. The window is the author's prose: a remote index embeds it on this
+                // device and sends only the vector, never the text. Nil means no index is
                 // installed, which is not a failure — fall through to the corpus route, which is
                 // what works today.
                 let items: [RelatedArticle]
-                if let fromIndex = try await ResearchIndexProvider.relatedArticles(near: qids) {
+                if let fromIndex = try await ResearchIndexProvider.relatedArticles(near: qids, window: window) {
                     items = fromIndex
                     ConceptTagLog.log("horizons: \(items.count) related from the local index")
                 } else {

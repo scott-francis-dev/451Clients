@@ -16,6 +16,9 @@ let package = Package(
             url: "https://github.com/apple/swift-argument-parser",
             from: "1.3.0"
         ),
+        // Embed451: the on-device query embedder, the same code 451serve embeds with, so a
+        // vector made on the device is the one the server would make (RemoteResearchIndex).
+        .package(path: "../../Server451"),
     ],
     targets: [
         // `Sources/Core451` is a symlink to the repo-level `Common/` directory,
@@ -23,7 +26,7 @@ let package = Package(
         // Keeping one copy avoids the package and the apps drifting apart.
         .target(
             name: "Core451",
-            dependencies: [],
+            dependencies: [.product(name: "Embed451", package: "Server451")],
             path: "Sources/Core451",
             resources: [
                 .process("Resources/Onboarding"),
@@ -32,7 +35,8 @@ let package = Package(
                 .copy("Resources/ConceptPack")
             ],
             swiftSettings: [
-                .swiftLanguageMode(.v5)
+                .swiftLanguageMode(.v5),
+                .define("EMBED451"),
             ]
         ),
         .executableTarget(

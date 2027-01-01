@@ -1,5 +1,5 @@
 {
-  "originHash" : "eacaa364f8c8fed62df32b07b3382cdf5cb5027c0a8b4a9b26a7d93ba1d36c9a",
+  "originHash" : "46e02ec36e8592d5e3597d5af7c8e85fef777d0d9cc0777a7131a9b04bbd19a9",
   "pins" : [
     {
       "identity" : "bigint",
@@ -11,12 +11,39 @@
       }
     },
     {
+      "identity" : "grdb.swift",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/groue/GRDB.swift.git",
+      "state" : {
+        "revision" : "ba709ef3c4976c5bde0eea7e997d6a7e31ac1c8d",
+        "version" : "7.12.1"
+      }
+    },
+    {
       "identity" : "richtextkit",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/danielsaidi/RichTextKit",
       "state" : {
         "revision" : "8aa44cfa645404ad84e52e3ab7723ecf4b82f92b",
         "version" : "1.2.0"
+      }
+    },
+    {
+      "identity" : "swift-asn1",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/apple/swift-asn1.git",
+      "state" : {
+        "revision" : "298eca20ac3bff311aea140d21ee221f1cc04460",
+        "version" : "1.8.1"
+      }
+    },
+    {
+      "identity" : "swift-crypto",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/apple/swift-crypto.git",
+      "state" : {
+        "revision" : "df01f95c89b1e93435419ed15ffd51c9d98293db",
+        "version" : "5.4.0"
       }
     }
   ],

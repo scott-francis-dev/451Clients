@@ -47,6 +47,11 @@ extension Dictionary where Key == NSApplication.AboutPanelOptionKey, Value == An
 struct MyApp: App {
     @StateObject private var personaManager = PersonaManager()
 
+    init() {
+        // The research index, when this build carries the embedding model (no screen).
+        ResearchIndexSetup.start()
+    }
+
     var body: some Scene {
         WindowGroup {
             // Shared 451 app-root flow: typewriter splash -> first-run video
