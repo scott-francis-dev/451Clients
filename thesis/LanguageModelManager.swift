@@ -9,29 +9,36 @@ import Foundation
 import FoundationModels
 import Observation
 
-/// Manager for interacting with Apple's on-device language model
+/// The writing tools' way to a language model.
+///
+/// The same calls as before, and the same prompts (`WritingPrompts`), but each task now runs on
+/// the model `ModelRouter` assigns it: Apple's on-device model unless the user chose another
+/// (Ollama on this Mac, Claude, any OpenAI-compatible server). With nothing assigned, nothing
+/// changes from the Apple-only version.
 @available(iOS 26.0, *)
 @Observable
 @MainActor
 class LanguageModelManager {
     static let shared = LanguageModelManager()
-    
-    // Reference to the system language model
+
+    let router: ModelRouter
     private let model = SystemLanguageModel.default
-    
-    // Track model availability
+
+    // Track Apple's model's availability
     var availability: SystemLanguageModel.Availability {
         model.availability
     }
-    
+
+    /// Whether the writing tools can run: Apple's model is ready, or a task is assigned to
+    /// another model (whose reachability is only known by asking it).
     var isAvailable: Bool {
-        if case .available = availability {
-            return true
-        }
-        return false
+        if case .available = availability { return true }
+        return WritingTask.allCases.contains { router.assignment(for: $0) != nil }
     }
-    
+
     var availabilityMessage: String {
+        if case .available = availability { return "Apple Intelligence is ready" }
+        if isAvailable { return "Using the models chosen in settings" }
         switch availability {
         case .available:
             return "Apple Intelligence is ready"
@@ -45,224 +52,98 @@ class LanguageModelManager {
             return "Model unavailable"
         }
     }
-    
-    private init() {}
-    
+
+    private init(router: ModelRouter = .shared) {
+        self.router = router
+    }
+
+    /// The model for a task, checked before the draft is handed to it.
+    private func model(for task: WritingTask) async throws -> any LanguageModel {
+        let m = try router.model(for: task)
+        if case .unavailable(let why) = await m.availability() {
+            throw LanguageModelFailure.unavailable(why)
+        }
+        return m
+    }
+
+    private func run(_ task: WritingTask, _ prompt: Prompt) async throws -> String {
+        try await model(for: task).respond(prompt)
+    }
+
     // MARK: - Writing Assistance
-    
+
     /// Improve the writing style of the given text
     func improveWriting(_ text: String) async throws -> String {
-        guard isAvailable else {
-            throw LanguageModelError.modelUnavailable
-        }
-        
-        let instructions = """
-        You are a helpful writing assistant.
-        Improve the writing style, grammar, and clarity of the text.
-        Maintain the original meaning and tone.
-        Keep the length similar to the original.
-        Return only the improved text without explanations.
-        """
-        
-        let session = LanguageModelSession(instructions: instructions)
-        let response = try await session.respond(to: "Improve this text: \(text)")
-        
-        return response.content
+        try await run(.improve, WritingPrompts.improve(text))
     }
-    
+
     /// Make text more concise
     func makeConcise(_ text: String) async throws -> String {
-        guard isAvailable else {
-            throw LanguageModelError.modelUnavailable
-        }
-        
-        let instructions = """
-        You are a writing assistant that specializes in concise writing.
-        Make the text shorter while preserving key information.
-        Remove redundancy and unnecessary words.
-        Return only the concise version without explanations.
-        """
-        
-        let session = LanguageModelSession(instructions: instructions)
-        let response = try await session.respond(to: text)
-        
-        return response.content
+        try await run(.concise, WritingPrompts.concise(text))
     }
-    
+
     /// Expand text with more detail
     func expandText(_ text: String) async throws -> String {
-        guard isAvailable else {
-            throw LanguageModelError.modelUnavailable
-        }
-        
-        let instructions = """
-        You are a writing assistant that helps elaborate on ideas.
-        Expand the text with relevant details and examples.
-        Maintain the original tone and style.
-        Return only the expanded text without explanations.
-        """
-        
-        let session = LanguageModelSession(instructions: instructions)
-        let response = try await session.respond(to: "Expand this text: \(text)")
-        
-        return response.content
+        try await run(.expand, WritingPrompts.expand(text))
     }
-    
+
     /// Change the tone of the text
     func changeTone(_ text: String, to tone: WritingTone) async throws -> String {
-        guard isAvailable else {
-            throw LanguageModelError.modelUnavailable
-        }
-        
-        let instructions = """
-        You are a writing assistant that adjusts writing tone.
-        Rewrite the text in a \(tone.description) tone.
-        Maintain the core meaning and information.
-        Return only the rewritten text without explanations.
-        """
-        
-        let session = LanguageModelSession(instructions: instructions)
-        let response = try await session.respond(to: text)
-        
-        return response.content
+        try await run(.tone, WritingPrompts.tone(text, tone: tone.description))
     }
-    
+
     // MARK: - Content Generation
-    
+
     /// Generate a summary of the text
     func summarize(_ text: String, length: SummaryLength = .medium) async throws -> String {
-        guard isAvailable else {
-            throw LanguageModelError.modelUnavailable
-        }
-        
-        let instructions = """
-        You are a summarization assistant.
-        Create a \(length.description) summary of the text.
-        Focus on the main ideas and key points.
-        Return only the summary without explanations.
-        """
-        
-        let session = LanguageModelSession(instructions: instructions)
-        let response = try await session.respond(to: text)
-        
-        return response.content
+        try await run(.summarize, WritingPrompts.summarize(text, length: length.description))
     }
-    
+
     /// Generate tags for content
     func generateTags(_ text: String, maxTags: Int = 5) async throws -> [String] {
-        guard isAvailable else {
-            throw LanguageModelError.modelUnavailable
-        }
-        
-        let instructions = """
-        You are a content tagging assistant.
-        Generate up to \(maxTags) relevant tags for the text.
-        Tags should be concise and descriptive.
-        Return only the tags, separated by commas.
-        """
-        
-        let session = LanguageModelSession(instructions: instructions)
-        let response = try await session.respond(to: text)
-        
-        // Parse comma-separated tags
-        let tags: [String] = response.content
-            .split(separator: ",")
-            .map { String($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
-            .filter { !$0.isEmpty }
-
-        return Array(tags.prefix(maxTags))
+        WritingPrompts.parseTags(try await run(.tags, WritingPrompts.tags(text, maxTags: maxTags)), maxTags: maxTags)
     }
-    
+
     /// Continue writing from a prompt
     func continueWriting(from prompt: String, style: WritingStyle = .general) async throws -> String {
-        guard isAvailable else {
-            throw LanguageModelError.modelUnavailable
-        }
-        
-        let instructions = """
-        You are a creative writing assistant.
-        Continue the writing in a \(style.description) style.
-        Match the tone and style of the existing text.
-        Write 2-3 sentences to continue the narrative.
-        Return only the continuation without explanations.
-        """
-        
-        let session = LanguageModelSession(instructions: instructions)
-        let response = try await session.respond(to: "Continue this: \(prompt)")
-        
-        return response.content
+        try await run(.continueWriting, WritingPrompts.continueWriting(prompt, style: style.description))
     }
-    
+
     // MARK: - Structured Generation
-    
-    /// Generate a draft outline based on a title and description
+
+    /// Generate a draft outline based on a title and description. Apple's model fills the
+    /// `@Generable` type directly; any other is asked for the same outline as JSON.
     func generateOutline(title: String, description: String) async throws -> DraftOutline {
-        guard isAvailable else {
-            throw LanguageModelError.modelUnavailable
+        let m = try await model(for: .outline)
+        if let apple = m as? AppleFoundationModel {
+            return try await apple.respond(
+                Prompt(instructions: WritingPrompts.outlineInstructions,
+                       input: WritingPrompts.outlineInput(title: title, description: description)),
+                generating: DraftOutline.self)
         }
-        
-        let instructions = """
-        You are an outline generation assistant.
-        Create a clear, logical outline for the given topic.
-        Include 3-5 main sections with brief descriptions.
-        """
-        
-        let session = LanguageModelSession(instructions: instructions)
-        let prompt = "Create an outline for: '\(title)'. Description: \(description)"
-        
-        let response = try await session.respond(
-            to: prompt,
-            generating: DraftOutline.self
-        )
-        
-        return response.content
+        let outline = try WritingPrompts.parseOutline(
+            try await m.respond(WritingPrompts.outlineJSON(title: title, description: description)))
+        return DraftOutline(title: outline.title,
+                            sections: outline.sections.map { OutlineSection(heading: $0.heading, description: $0.description) })
     }
-    
+
     // MARK: - Streaming Support
-    
+
     /// Stream writing improvements in real-time
     func streamWritingImprovement(_ text: String) -> AsyncThrowingStream<String, Error> {
         AsyncThrowingStream { continuation in
-            Task {
+            let task = Task {
                 do {
-                    guard isAvailable else {
-                        throw LanguageModelError.modelUnavailable
+                    let m = try await model(for: .improve)
+                    for try await piece in m.stream(WritingPrompts.improveStreaming(text)) {
+                        continuation.yield(piece)
                     }
-                    
-                    let instructions = """
-                    You are a helpful writing assistant.
-                    Improve the writing style, grammar, and clarity of the text.
-                    Maintain the original meaning and tone.
-                    """
-                    
-                    let session = LanguageModelSession(instructions: instructions)
-                    let stream = session.streamResponse(to: "Improve this text: \(text)")
-                    
-                    var accumulated = ""
-                    for try await partial in stream {
-                        // Yield progressive updates based on full snapshot content
-                        let content = partial.content
-                        // Skip if nothing new yet
-                        if content.isEmpty { continue }
-                        
-                        // Compute incremental delta by removing the common prefix
-                        let newText: String
-                        if content.hasPrefix(accumulated) {
-                            let startIndex = content.index(content.startIndex, offsetBy: accumulated.count)
-                            newText = String(content[startIndex...])
-                        } else {
-                            // In case the model revises earlier text, yield the full content
-                            newText = content
-                        }
-                        accumulated = content
-                        continuation.yield(newText)
-                    }
-                    
                     continuation.finish()
                 } catch {
                     continuation.finish(throwing: error)
                 }
             }
+            continuation.onTermination = { _ in task.cancel() }
         }
     }
 }
